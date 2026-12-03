@@ -1,0 +1,127 @@
+{
+  "run_id": "cog-20261129-235933",
+  "created_at": "2026-11-29T23:59:33.582205+00:00",
+  "updated_at": "2026-11-30T11:36:02.656177+00:00",
+  "phase": "proving",
+  "round": 2,
+  "budget": {
+    "max_calls": 120,
+    "used_calls": 20,
+    "consolidate_reserve": 12,
+    "max_rounds": 8,
+    "max_prompt_chars": 3500
+  },
+  "rounds": {
+    "r01": {
+      "started_at": "2026-11-30T00:03:15.759576+00:00",
+      "planned_provers": 3,
+      "attempts": {
+        "p1": {
+          "ts": "2026-11-30T00:16:11.523866+00:00",
+          "round": 1,
+          "prover_id": "p1",
+          "direction": "Goal 1, finite-sample per-axis SNR and bias, and a precise assessment of the fixed-mass phase boundary.",
+          "method": "Conditional linear contrasts and two explicit fixed-mass compact-kernel paths with opposite signs.",
+          "status": "REVISE",
+          "objection_summary": "The contrast formulas, linear-perturbation comparison and strict opposite-sign construction pass on fixed or design-measurable windows. For a later iterate selected with the same responses the row of coefficients is random conditional on X. The variance formula and phase comparison do not cover that experiment. Retain the mass-only impossibility as a standalone partial answer.",
+          "draft_path": "rounds/r01/draft_p1.md"
+        },
+        "p2": {
+          "ts": "2026-11-30T00:16:11.638138+00:00",
+          "round": 1,
+          "prover_id": "p2",
+          "direction": "Goal 2, a rigorous oracle-free width-decoupling recovery guarantee or sharp impossibility within an explicitly defined model and estimator class.",
+          "method": "Estimate common center gradients with candidate-specific linear contrasts, then simultaneously certify directional SNR and subspace error.",
+          "status": "REVISE",
+          "objection_summary": "The oracle-free freeze rule, Gaussian radii, and fixed-design recovery examples pass for the stated quadratic class. Symmetric designs cancel even terms but do not remove odd higher-order slope bias; the p2 individual verifier gives identical observed laws with different EDR spaces. The radius does not cover generic C2 links. Its pilot-coordinate SNR and SVD readout do not give certificates for the adaptive LOO1 minimizer.",
+          "draft_path": "rounds/r01/draft_p2.md"
+        },
+        "p3": {
+          "ts": "2026-11-30T00:16:11.755538+00:00",
+          "round": 1,
+          "prover_id": "p3",
+          "direction": "Goal 3, statistically justified outer-step selection with truthful guarantees on weak-axis recovery and coupled dynamics, or rigorous scope obstruction.",
+          "method": "Gaussian characteristic moments, deterministic comparison of quadratic forms on a confidence set, and a finite-design slab bound.",
+          "status": "REVISE",
+          "objection_summary": "The characteristic-moment reference and capture safeguard pass for iid standard Gaussian design and an index-structured conditional response law. Even under Gaussian design the original conditional noise moments allow variation of the response law outside the mean index; the individual verifier exhibits a resulting false reference. The slab obstruction proves eventual mass infeasibility and the two-point bound rules out uniform vanishing risk without curvature control. Neither yields the missing general selection rule or full coupled stability.",
+          "draft_path": "rounds/r01/draft_p3.md"
+        }
+      },
+      "verdicts": {
+        "individual": {
+          "p1": {
+            "ts": "2026-11-30T00:11:37.646358+00:00",
+            "verdict": "REVISE",
+            "summary": "Lemmas A–C are valid for the explicitly stated fixed-window experiment, and C resolves the mass-only phase question negatively, but the per-axis bounds requested at a response-selected ADP iterate lack a justification.",
+            "file": "rounds/r01/verdict_ind_p1.json"
+          },
+          "p2": {
+            "ts": "2026-11-30T00:11:37.773874+00:00",
+            "verdict": "REVISE",
+            "summary": "The finite-sample oracle-free guarantee and the two fixed-design examples hold on their explicitly restricted quadratic Gaussian model. They constitute a conditional Goal 2 result, not a guarantee for the C2 model of problem section 1.",
+            "file": "rounds/r01/verdict_ind_p2.json"
+          },
+          "p3": {
+            "ts": "2026-11-30T00:11:37.912872+00:00",
+            "verdict": "REVISE",
+            "summary": "The conditional Gaussian projector certificate, monotonicity test, slab obstruction and oscillatory-link lower bound are correct as stated. The positive goal-3 guarantee lacks coverage under the conditional-mean noise model of the question.",
+            "file": "rounds/r01/verdict_ind_p3.json"
+          }
+        },
+        "cross": {
+          "p1": {
+            "ts": "2026-11-30T00:12:39.796317+00:00",
+            "verdict": "REVISE",
+            "summary": "The contrast formulas, linear-perturbation comparison and strict opposite-sign construction pass on fixed or design-measurable windows. For a later iterate selected with the same responses the row of coefficients is random conditional on X. The variance formula and phase comparison do not cover that experiment. Retain the mass-only impossibility as a standalone partial answer.",
+            "file": "rounds/r01/verdict_cross.json"
+          },
+          "p2": {
+            "ts": "2026-11-30T00:12:39.871185+00:00",
+            "verdict": "REVISE",
+            "summary": "The oracle-free freeze rule, Gaussian radii, and fixed-design recovery examples pass for the stated quadratic class. Symmetric designs cancel even terms but do not remove odd higher-order slope bias; the p2 individual verifier gives identical observed laws with different EDR spaces. The radius does not cover generic C2 links. Its pilot-coordinate SNR and SVD readout do not give certificates for the adaptive LOO1 minimizer.",
+            "file": "rounds/r01/verdict_cross.json"
+          },
+          "p3": {
+            "ts": "2026-11-30T00:12:39.944392+00:00",
+            "verdict": "REVISE",
+            "summary": "The characteristic-moment reference and capture safeguard pass for iid standard Gaussian design and an index-structured conditional response law. Even under Gaussian design the original conditional noise moments allow variation of the response law outside the mean index; the individual verifier exhibits a resulting false reference. The slab obstruction proves eventual mass infeasibility and the two-point bound rules out uniform vanishing risk without curvature control. Neither yields the missing general selection rule or full coupled stability.",
+            "file": "rounds/r01/verdict_cross.json"
+          }
+        }
+      }
+    },
+    "r02": {
+      "started_at": "2026-11-30T00:16:11.830757+00:00",
+      "planned_provers": 3,
+      "attempts": {},
+      "verdicts": {
+        "individual": {},
+        "cross": {}
+      }
+    }
+  },
+  "verified_lemmas": [
+    {
+      "id": "L1",
+      "title": "Opposite weak-slope SNR changes at identical initial metric and exact mass 30",
+      "statement_file": "/home/papayka/Documents/AMI/Vlad_EDR/EDR_code/cogentic_runs/cog-20261129-235933/rounds/r01/lemma_cand_1.md",
+      "verification_file": "/home/papayka/Documents/AMI/Vlad_EDR/EDR_code/cogentic_runs/cog-20261129-235933/rounds/r01/lemma_verify_1.md",
+      "promoted_at": "2026-11-30T00:14:57.646681+00:00"
+    }
+  ],
+  "dead_ends": [
+    {
+      "id": "D1",
+      "title": "Universal SNR direction from shared bandwidth shrinkage and fixed local mass",
+      "summary": "L1 supplies two independently verified counterexamples to a universal direction under a common initial metric, exact mass, the same smooth link, and the same noise.",
+      "evidence_file": "/home/papayka/Documents/AMI/Vlad_EDR/EDR_code/cogentic_runs/cog-20261129-235933/rounds/r01/lemma_verify_1.md",
+      "recorded_at": "2026-11-30T00:14:57.724690+00:00"
+    }
+  ],
+  "final_audit": {
+    "ts": "2026-11-30T11:36:02.656164+00:00",
+    "verdict": "PASS",
+    "manuscript": "/home/papayka/Documents/AMI/Vlad_EDR/EDR_code/cogentic_runs/agy-weak-edr/final/manuscript.md",
+    "audit_file": "/home/papayka/Documents/AMI/Vlad_EDR/EDR_code/cogentic_runs/agy-weak-edr/final/audit.json"
+  }
+}

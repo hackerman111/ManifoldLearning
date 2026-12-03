@@ -1,0 +1,70 @@
+{
+  "round": 1,
+  "prover_id": "p2",
+  "verdict": "REVISE",
+  "summary": "Core impossibility ideas and Lemmas A, B, C(1), and Theorem 1(a) are valid, but Theorem 1(b), Lemma C(2), Lemma D(1)-(2), and Theorem 2 contain blocking proof gaps including singular local designs inside B_loc, broken small-E net discretization, a reversed n/N_loc vs J inequality, and an incomplete van Trees reduction.",
+  "blocking_defects": [
+    {
+      "location": "Lemma C(2) (L209) & Lemma D(2) (L229-L233)",
+      "issue": "Singular local designs inside B_loc invalidate Lipschitz net-discretization: when d - m > 2 N_loc (permitted by Theorem 2's hypotheses), there exists Y0 in B_loc with ||E Sigma_par^{-1/2}||_op < 1 such that Z_j(Y0) is exactly rank-deficient (sigma_min = 0), causing ||c_j^*||_2 -> infinity, P_j(Y) to be discontinuous on B_loc, and tr(P(Y) - P(B_star)) = 0 (L229) to fail.",
+      "counterexample_script": "/home/papayka/Documents/AMI/Vlad_EDR/EDR_code/cogentic_runs/agy-weak-edr/rounds/r01/scripts/verify_p2.py"
+    },
+    {
+      "location": "Lemma C(2) (L209) & Lemma D(2) (L218, L230)",
+      "issue": "A single finite eps_net-net on B_loc cannot yield a homogeneous lower bound (n/32) sum lambda_a ||e_a||^2 or multiplicative upper bound (L218) uniformly as ||E||_F -> 0: for ||E||_F << eps_net, snapping to B_star gives T_j(Y') = 0 (negative lower bound), while snapping to Y' != B_star incurs additive error ~ n * eps_net^2 >> n * ||E||_F^2. Additionally, L209 misapplies ||X^T X||_op <= 2n to sum_j ||X_j (Y - Y') c_j^*||_2^2 where c_j^* varies with j.",
+      "counterexample_script": "/home/papayka/Documents/AMI/Vlad_EDR/EDR_code/cogentic_runs/agy-weak-edr/rounds/r01/scripts/verify_p2.py"
+    },
+    {
+      "location": "Lemma D(1) (L216) & Lemma C(2) (L206-L208)",
+      "issue": "Reversed inequality in Lemma D(1): since N_j >= N_loc and n = sum_j N_j, we have n / N_loc >= J (not <= J), so 8n/N_loc <= 8J is false whenever n > J N_loc. Similarly, Lemma C(2) (L206-L208) implicitly assumes uniform cell sizes N_j ~ n/J (absent from C1-C3) when bounding sum_{j in B} N_j ||E g_j^*||^2 via |B| <= eta J.",
+      "counterexample_script": "/home/papayka/Documents/AMI/Vlad_EDR/EDR_code/cogentic_runs/agy-weak-edr/rounds/r01/scripts/verify_p2.py"
+    },
+    {
+      "location": "Theorem 1(b) (L17-L19, L94, L149-L151)",
+      "issue": "Statement-vs-proof mismatch and incomplete van Trees step: (i) Statement claims explicit c_0 = 1/64 for p >= 6 and denominator N_loc + 2, whereas the proof switches to van Trees for K(eps) > p/16, yielding an uncomputed constant c_0' and denominator N_loc + 4; (ii) L150 claims sin^2 theta(b_hat, b) >= (1/4)||b_hat - b||_2^2, which fails at b_hat = -b without sign-alignment b_tilde = sign(b_hat^T e_1) b_hat, and omits the Euclidean chart + Jacobian bound for Gill & Levit (1995); (iii) L94 sets p = d - m instead of dim(S_1^perp) = d - m + 1.",
+      "counterexample_script": "/home/papayka/Documents/AMI/Vlad_EDR/EDR_code/cogentic_runs/agy-weak-edr/rounds/r01/scripts/verify_p2.py"
+    },
+    {
+      "location": "Theorem 2 (L23-L25, L179-L188)",
+      "issue": "Statement-fidelity gap to Question 2 (problem.md:95-97): Theorem 2 does not analyze the oracle-free Algorithm 1; instead it assumes oracle strong-axis cells defined by true B_{*,1:m1}^T x, known m_1, alpha = 0, and local-basin unclipped WLS minimization.",
+      "counterexample_script": ""
+    }
+  ],
+  "minor_issues": [
+    "Theorem 1(b) L143: Logical gap in proving (1/u_b) E[(w tanh w - u_b)^2] <= min(4, 10 u_b) since min(2u_b+2, 10u_b^2) = 2.5 > 4u_b = 2.0 at u_b = 0.5 (easily fixed using E[w tanh w] = u_b => E[(w tanh w - u_b)^2] <= E[w^2] - u_b^2 = u_b).",
+    "Algorithm 1 L161: Basis rotation should be B_{k+1} <- B_{k+1} V_k (as implemented in check_p2.py:196), not B_{k+1} V_k^T.",
+    "Theorem 1(a) L91: Strict increase of alpha under fixed N_loc requires alpha in (0, 1) (non-clamped feasibility).",
+    "Informal scratchpad notes left in proof text (L69, L113-L146) and dimension notation inconsistency for E (d x m in L186 vs (d-m) x m in L192, L203)."
+  ],
+  "candidate_lemmas": [
+    {
+      "name": "Lemma A (Exact Gaussian-Kernel Moments, Taylor Bias, and Mass-Volume Coupling)",
+      "lines": "L33-L56",
+      "reason": "Completely self-contained, exact, and verified analytically and numerically."
+    },
+    {
+      "name": "Lemma B (Exact chi^2 and KL Bounds for Symmetric Gaussian Mixtures)",
+      "lines": "L60-L75",
+      "reason": "Completely self-contained and valid (clean up parenthetical scratchpad note on L69)."
+    },
+    {
+      "name": "Theorem 1(a) (Coupled Single-Kernel Bias-SNR Barrier)",
+      "lines": "L14-L16, L80-L92",
+      "reason": "Algebraically exact given Lemma A (add minor non-clamped feasibility condition alpha in (0, 1) for L91)."
+    },
+    {
+      "name": "Lemma C(1) (Deterministic Anisotropic Schur Complement)",
+      "lines": "L192-L193, L198-L200",
+      "reason": "Completely self-contained, exact, and verified numerically."
+    },
+    {
+      "name": "Lemma D(1) (First Inequality Only: Deterministic Projector Frobenius Bound)",
+      "lines": "L215-L216, L222-L228",
+      "reason": "Valid once the erroneous <= 8J tail is removed (keeping <= (8n/N_loc) sum_a ||e_a||_2^2 / v_a) and L222 uses <= for potentially rank-deficient P_j(Y)."
+    }
+  ],
+  "dead_end_candidates": [
+    "Unregularized Lipschitz eps-net discretization of P_j(Y) over B_loc when N_loc < d - m: provably fails because Z_j(Y) becomes rank-deficient inside B_loc (requires ridge tau > 0, N_loc >> d, or non-Lipschitz empirical-process tools).",
+    "Single-scale finite eps-net on B_loc for homogeneous quadratic curvature bounds down to ||E||_F -> 0 (requires peeling/shell nets or an explicit additive net-floor)."
+  ]
+}

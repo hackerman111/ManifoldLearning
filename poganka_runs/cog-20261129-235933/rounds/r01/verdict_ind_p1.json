@@ -1,0 +1,38 @@
+{
+  "round": 1,
+  "prover_id": "p1",
+  "verdict": "REVISE",
+  "summary": "Lemmas A–C are valid for the explicitly stated fixed-window experiment, and C resolves the mass-only phase question negatively, but the per-axis bounds requested at a response-selected ADP iterate lack a justification.",
+  "blocking_defects": [
+    {
+      "location": "Target 1 versus lines 16–21, 32, 38 and 67",
+      "issue": "Design-measurability is a genuine additional hypothesis for bias, variance and SNR conditional on X. At k beyond initialization the fitted metric and hence p may depend on the same noise vector; substituting the selected p into p^T diag(sigma_i^2) p does not yield the variance of the selected coefficient. The draft correctly acknowledges this. To claim the full target, prove bounds that survive selection or explicitly establish nonidentifiability of the adaptive SNR under the original moment assumptions. A separate defensible final result is the fixed-window theorem and the negative answer about mass alone, clearly labeled as partial for Target 1.",
+      "counterexample_script": ""
+    }
+  ],
+  "minor_issues": [
+    "Line 10: the projected curvature multipliers use B_star, as line 30 acknowledges. Say computable given X and the true directions, or supply a design-only upper envelope.",
+    "Line 38: the squared standardized Gaussian shift is the noncentrality parameter of the squared standardized statistic (noncentral chi-square with one degree of freedom).",
+    "No contradiction with any particular fixed finite shrink factor or a typical Gaussian design is claimed. The two paths have identical initial, but generally different subsequent, alpha values."
+  ],
+  "candidate_lemmas": [
+    {
+      "name": "Directional bias, variance and curvature bounds for a fixed weighted local regression",
+      "lines": "L14-L34",
+      "reason": "Centering, ridge attenuation, projected-out slope, integral Taylor remainder, compact-metric widths and conditional Chebyshev all check with the explicit measurability and support hypotheses."
+    },
+    {
+      "name": "Window comparison for a specified weak perturbation",
+      "lines": "L36-L38",
+      "reason": "The contrast gain and exact comparison follow for positive variances under the same fixed choices in both models, and the deterministic edge cases are correct."
+    },
+    {
+      "name": "Equal-mass windows can give opposite weak-SNR changes",
+      "lines": "L40-L63",
+      "reason": "The compact kernel, geometry, symmetry, bisection, implicit derivative and ridge cancellation are valid. Independent observation-level computation in scripts/verify_p1.py confirms 79.85437077 changing to 79.85442242 or 79.85421415."
+    }
+  ],
+  "dead_end_candidates": [
+    "Predicting the sign of a local weak-slope SNR change from the shared scalar bandwidth and target mass alone, even at fixed common initial anisotropy and complement precision."
+  ]
+}

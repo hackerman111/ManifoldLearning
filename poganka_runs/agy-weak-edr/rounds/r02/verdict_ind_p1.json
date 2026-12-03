@@ -1,0 +1,39 @@
+{
+  "round": 2,
+  "prover_id": "p1",
+  "verdict": "REVISE",
+  "summary": "Lemmas A, C, D and Theorem 1 Part 1 / Theorem 2 Parts 1–3 are mathematically sound with an honest (CI) conditioning audit, but Theorem 2 Part 4 contains an algebraic/exponent error in the global collapse variance scale (taking a spurious square root and dropping v_perp^{-1}), and Lemma B Part 2 has a 0*inf / uniform-weight equality failure when gamma_{j,a} = 0.",
+  "blocking_defects": [
+    {
+      "location": "Theorem 2 Part 4 (L61, L275)",
+      "issue": "Solving H_sig^2 ~ (d - m) * Var(T_quad) with H_sig ~ n * lambda_m * v_perp and Var(T_quad) ~ sigma^4 * n * v_perp / (N_loc * v_m) yields v_m ~ sigma^4 * (d - m) / (n * N_loc * lambda_m^2 * v_perp), NOT v_m ~ (sigma^2 / lambda_m) * sqrt((d - m) / (n * N_loc)). The draft took a spurious square root (confusing variance v_m with bandwidth h_m ~ sqrt(v_m)) and dropped v_perp^{-1} from both the linear-noise ratio and quadratic-noise threshold. Moreover, when N_loc * (d - m) > n and sigma is small (e.g., n=1000, d=25, m=3, N_loc=60, sigma=0.05, lambda_m=0.05, v_perp=0.5, Assouad SNR = 909 >> 1), the claimed v_m_prover = 9.57e-4 exceeds v_m_loc = 8.33e-4 and gives (d-m)*Var(T_quad)/H_sig^2 = 1.91e-3 << 1, refuting both the scale and the 'strictly smaller' claim.",
+      "counterexample_script": "/home/papayka/Documents/AMI/Vlad_EDR/EDR_code/cogentic_runs/agy-weak-edr/rounds/r02/scripts/verify_p1.py"
+    },
+    {
+      "location": "Lemma B Part 2 (L160-L165) and Theorem 1 Part 2 (L38-L44)",
+      "issue": "When an active center j in A has gamma_{j,a} = 0 (so omega_{j,a} = 0) while ||p_j||_2, ||q_j||_2 > 0, the stated sum sum_{j in A} omega_{j,a} SNR_{j,a}^{-2}(B_star) produces 0 * inf, and the claim 'with equality if all active centers have uniform weights a_{ji} = 1/k_j' is false because Var(T_{j,2} | X) = 4 N_j^2 sigma^4 ||p_j||_2^2 ||q_j||_2^2 > 0 adds a strictly positive gap (verified numerically: exact ratio 1.0809 vs. active-only RHS 1.0285). Fix by summing over {j : omega_{j,a} > 0} and restricting equality to when all centers with ||q_j||_2 > 0 have gamma_{j,a} != 0 (or writing the numerator directly as sum_j 4 sigma^2 N_j^2 V_{j,a}(B_star) ||q_j||_2^2).",
+      "counterexample_script": "/home/papayka/Documents/AMI/Vlad_EDR/EDR_code/cogentic_runs/agy-weak-edr/rounds/r02/scripts/verify_p1.py"
+    }
+  ],
+  "minor_issues": [
+    "Theorem 2 Part 3 (L56): explicitly state 'aligned Gaussian kernel (B_k = B_star, ell_{k,1} = 1)' as assumed in L1 Part 1."
+  ],
+  "candidate_lemmas": [
+    {
+      "name": "Lemma A (Finite-Sample Variance Lower Bounds & Epanechnikov alpha_k=0 Moment Ratios)",
+      "lines": "L69-L130",
+      "reason": "Self-contained (given L2, L5), all inequalities and small-h limits verified algebraically and across 50 adversarial Python trials."
+    },
+    {
+      "name": "Lemma C (Coupled Spectrum-Bandwidth-Noise Fixed Point & Strict Monotonicity)",
+      "lines": "L182-L235",
+      "reason": "Self-contained, log-contraction, strict inflation d(ell_m^eq)/dh < 0, and exact h_crit^eq > h_crit^oracle verified analytically and numerically."
+    },
+    {
+      "name": "Lemma D (General Nonlinear Local-Linear Bias Lower Bound)",
+      "lines": "L238-L263",
+      "reason": "Self-contained even/odd + Chebyshev proof for symmetric Z and g_1'' >= gamma_min > 0, verified numerically."
+    }
+  ],
+  "dead_end_candidates": []
+}

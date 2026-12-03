@@ -1,0 +1,55 @@
+{
+  "round": 2,
+  "prover_id": "p3",
+  "verdict": "PASS",
+  "summary": "All main results (Theorems 1–2 and Lemmas A–E) are rigorously proved with exact constants, valid L1–L5 hypothesis checks, and sound two-fold sample-split k>=1 conditioning; only minor hygiene issues (an implicit full-rank guard in Lemma E(2)'s basis sum and an inaccurate phrase in a parenthetical remark at L406) were found.",
+  "blocking_defects": [],
+  "minor_issues": [
+    {
+      "location": "Lemma E(2), L377-L380",
+      "issue": "Summing Ratio(u_r) over an orthonormal basis {u_1,...,u_{d-m}} of S_star^perp states only d_bar_max > 0, but avoiding 0/0 in Ratio(u_r) requires sum_j k_j d_{j,u_r} > 0 for every r (i.e., sum_j k_j Sigma_{j,perp|Z} positive definite on S_star^perp, which needs n_tot - M(m+1) >= d - m). Verified in verify_p3.py for d=10, m=2, M=1, k_1=5 where d_bar_max > 0 yet d_bar_min = 0. Implicit from applying Lemma E(1)'s blanket assumption to each u_r, so easy to state explicitly.",
+      "counterexample_script": "/home/papayka/Documents/AMI/Vlad_EDR/EDR_code/cogentic_runs/agy-weak-edr/rounds/r02/scripts/verify_p3.py"
+    },
+    {
+      "location": "Proof of Theorem 2, L406 (parenthetical remark)",
+      "issue": "The parenthetical remark calls the pi/2-swap scale (sigma^2/gamma_m^2)*sqrt((d-m)/(n_tot*N_loc)) 'the exact geometric mean of the variance-doubling and local Newton breakdown scales'. In fact, it is the geometric mean of the variance-doubling scale sigma^2/(N_loc*gamma_m^2) and the Assouad minimax rate sigma^2*(d-m)/(n_tot*gamma_m^2); the geometric mean of variance-doubling and local Newton breakdown sigma^4*(d-m)/(n_tot*N_loc*gamma_m^4) is (sigma^3/(gamma_m^3*N_loc))*sqrt((d-m)/n_tot). Non-blocking since it is an aside not used in any theorem or proof.",
+      "counterexample_script": "/home/papayka/Documents/AMI/Vlad_EDR/EDR_code/cogentic_runs/agy-weak-edr/rounds/r02/scripts/verify_p3.py"
+    },
+    {
+      "location": "Observable Quantities, L67",
+      "issue": "Algorithmic definition of F_hat_{k,m} = E_hat_{k,m} / (sigma_hat_adm^2 * nu_{k,m}) has no explicit fallback if sigma_hat_adm^2 = 0 off the high-probability event E_delta (possible with positive probability for discrete sub-Gaussian noise). Does not affect Theorem 1 since sigma_hat_adm^2 >= (3/4)*sigma^2 > 0 on E_delta."
+    },
+    {
+      "location": "Lemma C(1)(b), L303",
+      "issue": "States 0 < ell_m < ell_m' <= 1; if ell' is required to remain a sorted spectrum (1 = ell_1 >= ... >= ell_m), the upper bound should be ell_{m-1} for m >= 2 (though L2(1)'s mass formula holds for any ell in (0,1]^m)."
+    }
+  ],
+  "candidate_lemmas": [
+    {
+      "name": "Lemma A (Held-Out LOO1-WLS Risk Concentration and Noise-Variance Sandwich)",
+      "lines": "L146-L186",
+      "reason": "Self-contained, exact constants, sound two-fold sample-split k>=1 conditioning via L4."
+    },
+    {
+      "name": "Lemma B (PSD Operator Sandwich for Slope-Energy Noise Matrix P_{k,a} and Simultaneous SNR Concentration)",
+      "lines": "L190-L249",
+      "reason": "Novel, self-contained deterministic PSD sandwich 0 <= P_{k,a} <= diag(s_{k,a}) and high-probability concentration via L5; verified to machine precision in verify_p3.py."
+    },
+    {
+      "name": "Lemma C (Exact Epanechnikov Mass-Volume Monotonicity and Finite-Step Termination)",
+      "lines": "L296-L320",
+      "reason": "Self-contained, exact without small-h_perp assumptions (respects D2), built on L2(1)."
+    },
+    {
+      "name": "Lemma D (Coupled Subcritical Spectrum-Bandwidth-Noise Recursion)",
+      "lines": "L323-L360",
+      "reason": "Self-contained global log-Lipschitz contraction on (0,1], strict inflation monotonicity, and small-kappa expansion."
+    },
+    {
+      "name": "Lemma E (Exact Disjoint-Cell Grassmannian One-Step Newton Noise-to-Curvature Ratio)",
+      "lines": "L363-L399",
+      "reason": "Self-contained exact variance-to-curvature ratio from L3 and L5 (worth adding explicit min_r sum_j k_j d_{j,u_r} > 0 guard in Part 2)."
+    }
+  ],
+  "dead_end_candidates": []
+}

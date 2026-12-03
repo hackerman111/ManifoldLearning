@@ -1,0 +1,25 @@
+{
+  "round": 2,
+  "shared_blind_spots": [
+    "Leakage/curvature contamination of observable slope SNR: both p2 (Theorem 2) and p3 (Theorem 1(2), Lemma B) define their target squared SNR using the full expected slope mu_{j,a} = gamma_{j,a} + b_{ridge,a} + b_{leak,a} + b_{curv,a} rather than pure weak-axis signal gamma_{j,a}; strong-axis misalignment leakage b_{leak,m} or curvature bias b_{curv,m} can inflate bar{mu}_{k,m}^2 above true signal energy and cause false acceptance in K_snr (p3) or missed freezing (p2) when B_k is misaligned.",
+    "Isotropic vs. anisotropic orthogonal-variance (v_perp) conflation in global collapse scaling: p1 (Theorem 2 Part 4) drops v_perp^{-1} and takes a spurious square root, while p2 (Corollary 1(ii)) imports an isotropic (v_perp = v_m) minimax lower bound directly into L1's anisotropic single-kernel model where v_perp >> v_m as alpha -> 0 (per D2); only p3 (Lemma E(2)) retains v_perp = d_bar_max explicitly and obtains the exact local Newton breakdown scale sigma^4(d-m)/(n_tot k_max gamma_m^4 d_bar_max), though p3's non-blocking remark at L406 misstates the geometric-mean relation.",
+    "Homoskedastic noise narrowing relative to problem.md:9: all three drafts specialize from heteroskedastic Cov(eps_i, eps_r | X) = sigma_i^2 delta_{ir} to homoskedastic sigma^2 I_n for their main concentration, minimax, and step-selection theorems (explicitly disclosed by all three).",
+    "Sample-splitting vs. unsplit k >= 1 adaptivity: all three drafts enforce Hypothesis (CI) via sample splitting (or k=0) to avoid y-dependence circularity at k >= 1; unsplit adaptive trajectory concentration remains open.",
+    "Diagonal spectrum recursion & disjoint-cell idealizations: both p1 (Lemma C) and p3 (Lemma D) analyze coupled spectrum inflation in a diagonal expected-energy model (omitting off-diagonal cross-axis leakage), and p1 (Lemma B(2)), p2 (Theorem 1), and p3 (Lemma E) rely on disjoint cells for exact quadratic variance-inflation identities."
+  ],
+  "comparison": "p3 is the strongest and only fully sound draft in Round 2: its Theorems 1–2 and Lemmas A–E survive side-by-side adversarial scrutiny with zero blocking defects, exact constants, valid L1–L5 citations, and clean two-fold sample-split k >= 1 conditioning; moreover, p3 Lemma B's PSD sandwich (using s_{k,a,i} = sum_j w_{ji} q_{j,a}) is strictly tighter than p2 Lemma B's g_{max,a} bound, p3 Lemma E(1) avoids p1 Lemma B(2)'s 0*inf defect by assuming gamma_{j,m} != 0, and p3 Lemma E(2) derives the exact (v_perp v_m)^{-1} local Newton breakdown scale that p1 Theorem 2(4) miscalculated (noting only two minor non-blocking items in p3: explicit min_r sum_j k_j d_{j,u_r} > 0 guard in Lemma E(2), the inaccurate parenthetical remark at L406, and citing L4(3)(b) for O(k_j m^2) trace computation without spelling out p2 Lemma B(1)'s s_{0,j}, s_{1,j}, S_{2,j} factorization). p1 has strong salvageable lemmas (Lemmas A, C, D) but requires revision for two blocking defects (Theorem 2 Part 4 exponent/v_perp error; Lemma B Part 2 0*inf / uniform-weight equality defect). p2 has strong salvageable lemmas (Lemma A + Theorem 1, Lemma B, Lemma C) but requires revision for three blocking defects (Algorithm 1 vs. Theorem 2 Part 3 a_shr^2 mismatch; Lemma D random X_perp-dependent net parameter Sigma_max; Theorem 3 eta_rec constant 1024 -> 2048/3072) plus a cross-draft model mismatch in Corollary 1(ii) applying isotropic v_perp = v_m rates directly to L1's anisotropic kernel.",
+  "prover_verdicts": {
+    "p1": {
+      "verdict": "REVISE",
+      "summary": "Lemmas A, C, D and Theorem 1(1) / Theorem 2(1–3) are valid, but Theorem 2 Part 4 has a spurious square root and missing v_perp^{-1} (contradicted by p3 Lemma E(2)'s exact local Newton ratio), and Lemma B Part 2 has a 0*inf and uniform-weight equality bug when gamma_{j,a} = 0."
+    },
+    "p2": {
+      "verdict": "REVISE",
+      "summary": "Part I (Lemma A + Theorem 1) and Lemmas B–C are rigorous, but Part II has three blocking defects (Theorem 2(3) vs. Algorithm 1 a_shr^2 freeze-branch mismatch; Lemma D random Sigma_max in deterministic net; Theorem 3 eta_rec denominator 1024 failing at shell l=1) and Corollary 1(ii) conflates isotropic v_perp = v_m with L1's anisotropic v_perp >> v_m."
+    },
+    "p3": {
+      "verdict": "PASS",
+      "summary": "Survives side-by-side adversarial scrutiny with zero blocking defects: Theorems 1–2 and Lemmas A–E are mathematically sound with exact constants, valid L1–L5 hypotheses, and rigorous two-fold sample-split k >= 1 conditioning (only minor non-blocking hygiene items in Lemma E(2), L39, L67, L303, L406)."
+    }
+  }
+}

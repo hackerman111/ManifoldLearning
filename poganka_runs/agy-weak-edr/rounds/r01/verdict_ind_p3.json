@@ -1,0 +1,64 @@
+{
+  "round": 1,
+  "prover_id": "p3",
+  "verdict": "REVISE",
+  "summary": "Lemma A, Lemma B(1), and Lemma E are valid and salvageable, but Lemma B(2)-(3), Lemma C, Theorem 1, Lemma D(2), and Theorem 2 have multiple blocking mathematical defects including a counterexample to Lemma B(3) (L93) and non-cancelling sigma^2 in Theorem 1(3).",
+  "blocking_defects": [
+    {
+      "location": "Lemma B(3) third display (L93, L115)",
+      "issue": "Mathematically false. Proof claims the rank-1 mean-subtraction matrix R_k = (1/N_tot^(k)) sum_j N_j E_j^T W_j 1 1^T W_j E_j has trace <= mu_max^(k), which is false (e.g., for n/2 disjoint size-2 clusters vs. 1 global cluster, omega_{k,r} = 0 and mu_max^(k) = mu_max^(r) = 1/n, yet ||M_k^(0)/N_tot^(k) - M_r^(0)/N_tot^(r)||_F = Theta(1/sqrt(n)), exceeding the stated O(1/n) RHS by Theta(sqrt(n))).",
+      "counterexample_script": "/home/papayka/Documents/AMI/Vlad_EDR/EDR_code/cogentic_runs/agy-weak-edr/rounds/r01/scripts/verify_p3.py"
+    },
+    {
+      "location": "Lemma B(2)-(3) & Main Claim Delta_tol(k,r) (L24-L25, L86-L90, L102-L108)",
+      "issue": "Statement-proof mismatch and asymmetric tolerance: Lemma B(2) states ||Delta M_k(Y)||_F <= 2 sqrt(bar_ell_k) N_tot / ((1-ell_max) sqrt(n_eff)), but the proof only establishes 3 sqrt(bar_ell_k mu_max) N_tot / (1-ell_max). Moreover, Delta_tol(k,r) (L24-L25) uses the unproved 1/sqrt(n_eff^(r)) rate, replaces deterministic bar_ell_r = sup_Y min(bar_ell_r(Y), 1) with random capped max_{j,i} tilde_ell_{ji}(B_hat_r), and omits all step-k fluctuation terms (bar_ell_k, mu_max^(k)) needed in Eq. (1) (L140).",
+      "counterexample_script": ""
+    },
+    {
+      "location": "Lemma B(3) cross-term epsilon-net discretization (L89-L91, L112-L114)",
+      "issue": "Discretizing C_k(Y) = <A(Y)v(Y), eps> and sqrt(S_k(Y)) on the Grassmann epsilon-net N_eps incurs error scaling with ||f||_2 * eps * ||eps||_2, which is uncontrolled because neither L_n nor the chosen eps (L111) depends on ||f||_2 / sigma.",
+      "counterexample_script": ""
+    },
+    {
+      "location": "Theorem 1 & Lemma C (L30-L35, L123-L132, L140-L149)",
+      "issue": "(a) In L141, subtracting Q_k^(0)/(N_tot^(k) rho_k) - Q_r^(0)/(N_tot^(r) rho_r) drops the factor-difference term (1/rho_k - 1/rho_r) * (Q_r^(0) - E[Q_r^(0)])/N_tot^(r). (b) In Theorem 1(3) (L148-L149), R_hat_r(B_*)/rho_r(B_hat_r) has noise expectation sigma^2 * rho_r(B_*)/rho_r(B_hat_r) != sigma^2, so sigma^2 does not cancel; also L148 yields Delta_tol(k_hat, k_min), not Delta_tol(k_hat, r) as stated in L34. (c) Lemma C's arithmetic gives 117/64 > 7/4 at eta_max = 1/4, and Theorem 1(1) omits Lemma C's hypothesis rho_{k^*}(B_*)/rho_{k^*}(B_hat_{k^*}) <= 9/8.",
+      "counterexample_script": "/home/papayka/Documents/AMI/Vlad_EDR/EDR_code/cogentic_runs/agy-weak-edr/rounds/r01/scripts/verify_p3.py"
+    },
+    {
+      "location": "Lemma D(1)-(2) & Theorem 2(1) (L39-L41, L156-L165)",
+      "issue": "The Gaussian integral expansion in Lemma D(2) assumes h_{k,perp} = h_k/alpha_k << 1, which is violated as h_k shrinks (h_{k,perp} -> infinity) and fails on Add(25,3) (h_perp = 8.3 to 26.2 for h in [1,2]); L40/L160 also omit the ((n-1)/(N_loc-1))^{1/(d-m)} factor. Lemma D(1) requires a uniform-in-k lower bound inf_k min_{i!=j} ||B_k^T (x_i - c_j)||_2 > 0 for finite-step termination.",
+      "counterexample_script": "/home/papayka/Documents/AMI/Vlad_EDR/EDR_code/cogentic_runs/agy-weak-edr/rounds/r01/scripts/verify_p3.py"
+    },
+    {
+      "location": "Theorem 2(2)-(3) (L42-L45, L194-L199)",
+      "issue": "Unproved/heuristic: Fact 3 applies only to the population WLS minimizer rather than finite-sample coupled LOO1-WLS-ADP; Lemma E's idealized recursion is not derived for LOO1-WLS-ADP; Part 3 uses heuristic placeholders ('1/N_loc * fluctuation'), misapplies Assouad's minimax lower bound as an algorithm-specific collapse proof, and does not prove sin(theta_m) -> 1.",
+      "counterexample_script": ""
+    }
+  ],
+  "minor_issues": [
+    "Lemma A (L53, L72): When tau_j = 0 and Z_j(Y) is rank-deficient, G_j(Y)^{-1} should be written as the Moore-Penrose pseudoinverse G_j(Y)^+.",
+    "Lemma E(2) (L177, L186): Strict monotonicity of ell_m^eq(h) as h decreases requires lambda_m < lambda_1 (for lambda_m = lambda_1, ell_m^eq(h) == 1 is constant).",
+    "Lemma D(2) (L157-L158): Taking c_j ~ N(0, I_d) independent of x_i ~ N(0, I_d) does not produce the self-weight '1 +' term unless c_j = x_j is one of the sample points."
+  ],
+  "candidate_lemmas": [
+    {
+      "name": "Lemma A (Quadratic-Form Decomposition, PSD Operator Sandwich, and Fact-4 Trace Identity/Lower Bound)",
+      "lines": "L51-L77",
+      "reason": "Self-contained, exact, and verified numerically (with minor pseudoinverse clarification for tau_j = 0)."
+    },
+    {
+      "name": "Lemma B(1) (Exact Cross-Term Variance Bound)",
+      "lines": "L84-L85, L96-L98",
+      "reason": "Clean, exact, self-contained proof showing Var(C_k(Y)|X) <= sigma^2 ||M_k(Y)||_op S_k(Y)."
+    },
+    {
+      "name": "Lemma E (Idealized Subcritical Spectrum-Bandwidth-Noise 1D Recursion)",
+      "lines": "L169-L187",
+      "reason": "Self-contained and mathematically valid (needs lambda_m < lambda_1 for strict monotonicity in part 2); establishes global beta/2 log-contraction and noise-induced inflation ell_m^eq(h) -> 1 as h -> 0."
+    }
+  ],
+  "dead_end_candidates": [
+    "Bounding ||M_k^(0)/N_tot^(k) - M_r^(0)/N_tot^(r)||_F solely by omega_{k,r} + O(mu_max^(k) + mu_max^(r)): false by a sqrt(n) factor because the rank-1 local-mean subtraction term R_k has Frobenius norm Theta(1/sqrt(n N_loc)) even when omega_{k,r} = 0.",
+    "Using the small-h_{k,perp} Gaussian volume expansion h_{k,perp} ~ h_k^{-m/(d-m)} all the way down to h_crit: breaks down once h_{k,perp} >= 1 (which already occurs at h = 2 on Add(25,3))."
+  ]
+}
