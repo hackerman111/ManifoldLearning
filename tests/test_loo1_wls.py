@@ -24,10 +24,12 @@ from ADP.engine.common.loo1_wls import (
     LOO1Neighborhoods,
     build_loo1_neighborhoods,
     calculate_alpha_k_streaming,
+    compute_loo1_step_observables,
     evaluate_loo1_wls,
     initialize_basis_local_streaming,
     pairwise_distance2_blocks,
     search_bandwidth_streaming,
+    select_safe_step,
     subcritical_eigenvalues,
 )
 from ADP.engine.common.weights import calculate_multi_weight
@@ -145,9 +147,18 @@ def test_loo1_wls_config_defaults_frozen_and_slots() -> None:
     assert cfg.tol == 1e-6
     assert cfg.armijo_c1 == 1e-4
     assert cfg.max_line_search == 14
+    assert cfg.safe_step_selection is False
+    assert cfg.snr_guard_threshold == 1.0
+    assert cfg.lepskii_multiplier == 0.5
+    assert cfg.rho_min == 0.5
+    assert cfg.c_eff_min == 0.2
+    assert cfg.debias_spectrum is False
+    assert cfg.freeze_weak_axes is False
+    assert cfg.snr_freeze_threshold == 1.0
+    assert cfg.monotone_alpha_cap is False
 
     assert hasattr(LOO1WLSConfig, "__slots__")
-    assert len(fields(LOO1WLSConfig)) == 13
+    assert len(fields(LOO1WLSConfig)) == 22
     with pytest.raises(FrozenInstanceError):
         cfg.ridge = 0.1  # type: ignore[misc]
 
@@ -844,3 +855,145 @@ def test_estimator_new_backward_compatibility() -> None:
     np.testing.assert_array_equal(m1.beta_, m2.beta_)
     np.testing.assert_array_equal(m1.eigenvalues_, m2.eigenvalues_)
     np.testing.assert_array_equal(m1.coefficients_, m2.coefficients_)
+
+
+def test_step_observables_match_dense_hat_matrix_identities() -> None:
+    rng = np.random.default_rng(77)
+    n, d, m = 45, 6, 3
+    X = rng.standard_normal((n, d))
+    Y = _orthonormal_basis(rng, d, m)
+    y = np.sin(X @ Y[:, 0]) + 0.5 * (X @ Y[:, 1]) ** 2 + 0.2 * (X @ Y[:, 2])
+    y += 0.25 * rng.standard_normal(n)
+
+    centers = X[:15]
+    dist2 = pairwise_distance2(X, centers)
+    h = search_bandwidth(dist2, 14, epanechnikov, lower=0.5)
+    weights = calculate_multi_weight(
+        X, centers, Y, np.ones(m), h, 1.0, epanechnikov, distance2=dist2
+    )
+    nb = build_loo1_neighborhoods(X, y, weights, min_neighbors=m + 2, total_centers=15)
+    ridge = 1e-3
+    cap = 0.85
+
+    obs = compute_loo1_step_observables(
+        Y, X, nb, ridge=ridge, leverage_cap=cap, smooth_cap_eps=0.0, center_chunk=4
+    )
+
+    # Dense reference computation directly from H_j and V_j.
+    n_tot = float(np.sum(nb.mass))
+    tr_ref = 0.0
+    obj_ref = 0.0
+    e_ref = np.zeros(m)
+    nu_ref = np.zeros(m)
+    w_col_ref = np.zeros(n)
+
+    for j in range(len(nb.active_centers)):
+        e0, e1 = int(nb.indptr[j]), int(nb.indptr[j + 1])
+        idx = nb.col_idx[e0:e1]
+        a = nb.a[e0:e1]
+        yc = nb.yc[e0:e1]
+        mj = float(nb.mass[j])
+        w_col_ref[idx] += mj * a
+
+        U = X[idx] @ Y
+        Z = U - (a[:, None] * U).sum(axis=0, keepdims=True)
+        G = Z.T @ (a[:, None] * Z) + ridge * np.eye(m)
+        G_inv = np.linalg.inv(G)
+        H = np.outer(np.ones(len(idx)), a) + Z @ G_inv @ (Z.T * a[None, :])
+        lev = np.diag(H)
+        ell = np.minimum(lev, cap)
+        c = G_inv @ (Z.T @ (a * yc))
+        r = yc - Z @ c
+        obj_ref += mj * float(np.sum(a * r * r / (1.0 - ell)))
+
+        imh = np.eye(len(idx)) - H
+        M_j = imh.T @ np.diag(a / (1.0 - ell)) @ imh
+        tr_ref += mj * float(np.trace(M_j))
+
+        V_j = G_inv @ (Z.T @ ((a * a)[:, None] * Z)) @ G_inv
+        e_ref += mj * (c * c)
+        nu_ref += mj * np.diag(V_j)
+
+    assert obs["raw_risk"] == pytest.approx(obj_ref / n_tot, rel=1e-12, abs=1e-13)
+    assert obs["rho"] == pytest.approx(tr_ref / n_tot, rel=1e-12, abs=1e-13)
+    assert obs["norm_risk"] == pytest.approx(obj_ref / tr_ref, rel=1e-12, abs=1e-13)
+    assert obs["n_eff"] == pytest.approx(
+        (n_tot * n_tot) / float(np.dot(w_col_ref, w_col_ref)), rel=1e-12
+    )
+    assert obs["mu_max"] == pytest.approx(float(np.max(w_col_ref) / n_tot), rel=1e-12)
+    np.testing.assert_allclose(
+        obs["slope_energy"], e_ref / n_tot, rtol=1e-12, atol=1e-13
+    )
+    np.testing.assert_allclose(
+        obs["noise_var_factor"], nu_ref / n_tot, rtol=1e-12, atol=1e-13
+    )
+
+
+def test_select_safe_step_rejects_snr_collapse_and_noise_floor_drop() -> None:
+    obs_list = [
+        {
+            "raw_risk": 0.25,
+            "rho": 0.99,
+            "norm_risk": 0.252,
+            "n_eff": 800.0,
+            "mu_max": 0.002,
+            "slope_energy": np.array([1.0, 0.5, 0.08]),
+            "noise_var_factor": np.array([0.05, 0.05, 0.15]),
+        },
+        {
+            "raw_risk": 0.091,
+            "rho": 0.99,
+            "norm_risk": 0.092,
+            "n_eff": 800.0,
+            "mu_max": 0.002,
+            "slope_energy": np.array([1.0, 0.5, 0.06]),
+            "noise_var_factor": np.array([0.05, 0.05, 0.20]),
+        },
+        {
+            # Tiny empirical drop below noise floor, but weak axis collapses (F < 2).
+            "raw_risk": 0.089,
+            "rho": 0.99,
+            "norm_risk": 0.090,
+            "n_eff": 800.0,
+            "mu_max": 0.002,
+            "slope_energy": np.array([1.0, 0.5, 0.025]),
+            "noise_var_factor": np.array([0.05, 0.05, 0.25]),
+        },
+    ]
+    sel = select_safe_step(
+        obs_list,
+        n_eval=1000,
+        rho_min=0.5,
+        c_eff_min=0.2,
+        snr_guard_threshold=1.0,
+        lepskii_multiplier=0.5,
+    )
+    assert sel["selected_iteration"] == 1
+    assert sel["snr_guarded"] == [0, 1]
+
+
+def test_end_to_end_safe_debias_freeze_options() -> None:
+    rng = np.random.default_rng(404)
+    X = rng.standard_normal((160, 8))
+    truth = _orthonormal_basis(rng, 8, 2)
+    z = X @ truth
+    y = np.sin(z[:, 0]) + 0.4 * z[:, 1] + 0.2 * rng.standard_normal(160)
+    cfg = ADP_Config(
+        seed=404,
+        N_J=60,
+        N_loc=20,
+        h_min=0.5,
+        outer_steps=4,
+        estimator="loo1_wls",
+        select_step="best",
+        loo1_wls=LOO1WLSConfig(
+            safe_step_selection=True,
+            debias_spectrum=True,
+            freeze_weak_axes=True,
+            monotone_alpha_cap=True,
+        ),
+    )
+    model = ADP_multi_index(2, cfg).fit(X, y)
+    assert model.effective_parameters_["selection"] == "safe"
+    assert model.effective_parameters_["safe_selection"] is not None
+    assert _edr(model.beta_, truth) < 0.25

@@ -46,6 +46,15 @@ class LOO1WLSConfig:
     tol: float = 1e-6
     armijo_c1: float = 1e-4
     max_line_search: int = 14
+    safe_step_selection: bool = False
+    snr_guard_threshold: float = 1.0
+    lepskii_multiplier: float = 0.5
+    rho_min: float = 0.5
+    c_eff_min: float = 0.2
+    debias_spectrum: bool = False
+    freeze_weak_axes: bool = False
+    snr_freeze_threshold: float = 1.0
+    monotone_alpha_cap: bool = False
 
     def __post_init__(self) -> None:
         """Проверить типы и математические границы параметров LOO1-WLS."""
@@ -94,3 +103,38 @@ class LOO1WLSConfig:
             raise ValueError("armijo_c1 must lie strictly in (0, 1)")
 
         _require_positive_int("max_line_search", self.max_line_search)
+
+        for flag_name in (
+            "safe_step_selection",
+            "debias_spectrum",
+            "freeze_weak_axes",
+            "monotone_alpha_cap",
+        ):
+            if not isinstance(getattr(self, flag_name), (bool, np.bool_)):
+                raise TypeError(f"{flag_name} must be boolean")
+
+        snr_guard_threshold = _require_real(
+            "snr_guard_threshold", self.snr_guard_threshold
+        )
+        if snr_guard_threshold < 0.0:
+            raise ValueError("snr_guard_threshold must be nonnegative")
+
+        lepskii_multiplier = _require_real(
+            "lepskii_multiplier", self.lepskii_multiplier
+        )
+        if lepskii_multiplier < 0.0:
+            raise ValueError("lepskii_multiplier must be nonnegative")
+
+        rho_min = _require_real("rho_min", self.rho_min)
+        if not 0.0 < rho_min < 1.0:
+            raise ValueError("rho_min must lie strictly in (0, 1)")
+
+        c_eff_min = _require_real("c_eff_min", self.c_eff_min)
+        if not 0.0 < c_eff_min <= 1.0:
+            raise ValueError("c_eff_min must lie in (0, 1]")
+
+        snr_freeze_threshold = _require_real(
+            "snr_freeze_threshold", self.snr_freeze_threshold
+        )
+        if snr_freeze_threshold < 0.0:
+            raise ValueError("snr_freeze_threshold must be nonnegative")

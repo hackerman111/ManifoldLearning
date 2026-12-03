@@ -454,6 +454,225 @@ def subcritical_eigenvalues(
     return vt, eigenvalues
 
 
+def compute_loo1_step_observables(
+    Y: np.ndarray,
+    X: np.ndarray,
+    neighborhoods: LOO1Neighborhoods,
+    *,
+    ridge: float = 1e-4,
+    leverage_cap: float = 0.85,
+    smooth_cap_eps: float = 0.0,
+    center_chunk: int = 512,
+) -> dict[str, object]:
+    """Вычислить безоракульные наблюдаемые шага LOO1-WLS за O(sum_j k_j m^2).
+
+    Возвращает словарь полей ``raw_risk`` (R_hat), ``rho`` (tr(M_k)/N_tot),
+    ``norm_risk`` (R_tilde = R_hat / rho), ``n_eff``, ``mu_max``,
+    ``slope_energy`` (E_hat_{k,a}) и ``noise_var_factor`` (nu_{k,a}).
+    """
+    n, _ = X.shape
+    _, m = Y.shape
+    j_active = len(neighborhoods.active_centers)
+    if j_active == 0:
+        raise RuntimeError("neighborhoods contains no active centers")
+
+    U_all = X @ Y  # (n, m)
+    indptr = neighborhoods.indptr
+    counts = neighborhoods.counts
+    col_idx = neighborhoods.col_idx
+    a_all = neighborhoods.a
+    yc_all = neighborhoods.yc
+    mass_all = neighborhoods.mass
+
+    eye_m = np.eye(m, dtype=float)
+    diag_idx = np.arange(m)
+    obj = 0.0
+    tr_m_total = 0.0
+    w_col = np.zeros(n, dtype=float)
+    slope_energy_sum = np.zeros(m, dtype=float)
+    noise_var_sum = np.zeros(m, dtype=float)
+
+    for c0 in range(0, j_active, center_chunk):
+        c1 = min(j_active, c0 + center_chunk)
+        batch = c1 - c0
+        e0 = int(indptr[c0])
+        e1 = int(indptr[c1])
+        offsets = indptr[c0:c1] - e0
+        counts_c = counts[c0:c1]
+        col_c = col_idx[e0:e1]
+        a_c = a_all[e0:e1]
+        yc_c = yc_all[e0:e1]
+        mass_c = mass_all[c0:c1]
+
+        U_c = U_all[col_c]
+        u_bar = np.add.reduceat(a_c[:, None] * U_c, offsets, axis=0)
+        Z = U_c - np.repeat(u_bar, counts_c, axis=0)
+
+        aZ = a_c[:, None] * Z
+        b = np.add.reduceat(aZ * yc_c[:, None], offsets, axis=0)
+        G = _sym_outer_reduceat(aZ, Z, offsets)
+        if ridge > 0.0:
+            G[:, diag_idx, diag_idx] += ridge
+
+        rhs = np.empty((batch, m, m + 1), dtype=float)
+        rhs[:, :, 0] = b
+        rhs[:, :, 1:] = eye_m
+        sol = np.linalg.solve(G, rhs)
+        c = sol[:, :, 0]
+        G_inv = 0.5 * (sol[:, :, 1:] + sol[:, :, 1:].swapaxes(-1, -2))
+
+        c_rep = np.repeat(c, counts_c, axis=0)
+        H = _sym_batched_matvec(G_inv, Z, counts_c)
+        q = np.einsum("ei,ei->e", Z, H)
+        lev = a_c * (1.0 + q)
+        r = yc_c - np.einsum("ei,ei->e", Z, c_rep)
+
+        if smooth_cap_eps == 0.0:
+            ell = np.minimum(lev, leverage_cap)
+        else:
+            arg = (leverage_cap - lev) / smooth_cap_eps
+            ell = leverage_cap - smooth_cap_eps * np.logaddexp(0.0, arg)
+
+        inv_one_minus_ell = 1.0 / (1.0 - ell)
+        loss_edge = a_c * np.square(r) * inv_one_minus_ell
+        loss_center = np.add.reduceat(loss_edge, offsets, axis=0)
+        obj += float(np.dot(mass_c, loss_center))
+
+        # Точные 3 момента для sum_l H_{j,il}^2 и V_j = G_j^{-1} S_{2,j} G_j^{-1}.
+        a2 = np.square(a_c)
+        s0 = np.add.reduceat(a2, offsets)  # (B,)
+        a2Z = a2[:, None] * Z
+        s1 = np.add.reduceat(a2Z, offsets, axis=0)  # (B, m)
+        S2 = _sym_outer_reduceat(a2Z, Z, offsets)  # (B, m, m)
+
+        ginv_s1 = (G_inv @ s1[:, :, None]).squeeze(-1)  # (B, m)
+        V = G_inv @ S2 @ G_inv  # (B, m, m)
+        V = 0.5 * (V + V.swapaxes(-1, -2))
+
+        VZ = _sym_batched_matvec(V, Z, counts_c)
+        h_row_norm2 = (
+            np.repeat(s0, counts_c)
+            + 2.0 * np.einsum("ei,ei->e", Z, np.repeat(ginv_s1, counts_c, axis=0))
+            + np.einsum("ei,ei->e", Z, VZ)
+        )
+        tr_edge = a_c * inv_one_minus_ell * (1.0 - 2.0 * lev + h_row_norm2)
+        tr_center = np.add.reduceat(tr_edge, offsets)
+        tr_m_total += float(np.dot(mass_c, tr_center))
+
+        slope_energy_sum += np.sum(mass_c[:, None] * np.square(c), axis=0)
+        noise_var_sum += np.sum(mass_c[:, None] * V[:, diag_idx, diag_idx], axis=0)
+
+        m_rep = np.repeat(mass_c, counts_c)
+        w_col += np.bincount(col_c, weights=m_rep * a_c, minlength=n)
+
+    n_tot = float(np.sum(mass_all))
+    raw_risk = float(obj / n_tot)
+    rho = float(tr_m_total / n_tot)
+    norm_risk = float(raw_risk / rho) if rho > 0.0 else float("inf")
+    w_col_sq_sum = float(np.dot(w_col, w_col))
+    n_eff = float((n_tot * n_tot) / w_col_sq_sum) if w_col_sq_sum > 0.0 else 0.0
+    mu_max = float(np.max(w_col) / n_tot) if n_tot > 0.0 else 0.0
+
+    return {
+        "raw_risk": raw_risk,
+        "rho": rho,
+        "norm_risk": norm_risk,
+        "n_eff": n_eff,
+        "mu_max": mu_max,
+        "slope_energy": slope_energy_sum / n_tot,
+        "noise_var_factor": noise_var_sum / n_tot,
+    }
+
+
+def select_safe_step(
+    step_observables: list[dict[str, object]],
+    *,
+    n_eval: int,
+    rho_min: float = 0.5,
+    c_eff_min: float = 0.2,
+    snr_guard_threshold: float = 2.0,
+    lepskii_multiplier: float = 1.5,
+) -> dict[str, object]:
+    """Выбрать внешний шаг по безоракульному правилу двойной защиты (Теорема 1)."""
+    if not step_observables:
+        raise ValueError("step_observables must be non-empty")
+
+    admissible: list[int] = []
+    for k, obs in enumerate(step_observables):
+        rho = float(obs["rho"])  # type: ignore[arg-type]
+        n_eff = float(obs["n_eff"])  # type: ignore[arg-type]
+        nu = np.asarray(obs["noise_var_factor"], dtype=float)
+        if (
+            np.isfinite(float(obs["norm_risk"]))  # type: ignore[arg-type]
+            and rho >= rho_min
+            and n_eff >= c_eff_min * n_eval
+            and float(np.min(nu)) > 0.0
+        ):
+            admissible.append(k)
+
+    if not admissible:
+        admissible = [
+            k
+            for k, obs in enumerate(step_observables)
+            if np.isfinite(float(obs["norm_risk"]))  # type: ignore[arg-type]
+        ] or [0]
+
+    sigma2_hat = min(
+        float(step_observables[k]["norm_risk"])  # type: ignore[arg-type]
+        for k in admissible
+    )
+
+    f_min_by_step: dict[int, float] = {}
+    snr_guarded: list[int] = []
+    for k in admissible:
+        obs = step_observables[k]
+        e_hat = np.asarray(obs["slope_energy"], dtype=float)
+        nu = np.asarray(obs["noise_var_factor"], dtype=float)
+        if sigma2_hat <= 0.0:
+            f_vals = np.where(e_hat > 0.0, float("inf"), 0.0)
+        else:
+            f_vals = e_hat / np.maximum(sigma2_hat * nu, 1e-30)
+        f_min = float(np.min(f_vals))
+        f_min_by_step[k] = f_min
+        if f_min >= 1.0 + snr_guard_threshold:
+            snr_guarded.append(k)
+
+    candidates = snr_guarded if snr_guarded else admissible
+    k_min = min(
+        candidates,
+        key=lambda k: float(step_observables[k]["norm_risk"]),  # type: ignore[arg-type]
+    )
+    r_min = float(step_observables[k_min]["norm_risk"])  # type: ignore[arg-type]
+
+    def _psi(k: int) -> float:
+        obs = step_observables[k]
+        rho = max(float(obs["rho"]), 1e-12)  # type: ignore[arg-type]
+        n_eff = max(float(obs["n_eff"]), 1.0)  # type: ignore[arg-type]
+        mu_max = float(obs["mu_max"])  # type: ignore[arg-type]
+        return (float(np.sqrt(1.0 / n_eff)) + mu_max) / rho
+
+    psi_min = _psi(k_min)
+    selected = k_min
+    for k in candidates:
+        r_k = float(step_observables[k]["norm_risk"])  # type: ignore[arg-type]
+        delta_tol = lepskii_multiplier * max(sigma2_hat, 0.0) * (_psi(k) + psi_min)
+        if r_k <= r_min + delta_tol:
+            selected = k
+            break
+
+    return {
+        "selected_iteration": int(selected),
+        "k_min": int(k_min),
+        "sigma2_hat": float(sigma2_hat),
+        "admissible": admissible,
+        "snr_guarded": snr_guarded,
+        "f_min_by_step": f_min_by_step,
+        "selected_norm_risk": float(
+            step_observables[selected]["norm_risk"]  # type: ignore[arg-type]
+        ),
+    }
+
+
 def pairwise_distance2_blocks(
     X: np.ndarray,
     centers: np.ndarray,

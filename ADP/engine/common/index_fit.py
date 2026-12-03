@@ -40,8 +40,10 @@ from .loo1_wls import (
     _calculate_multi_weight_streaming,
     build_loo1_neighborhoods,
     calculate_alpha_k_streaming,
+    compute_loo1_step_observables,
     initialize_basis_local_streaming,
     search_bandwidth_streaming,
+    select_safe_step,
     subcritical_eigenvalues,
 )
 from .statistic import calculate_statistics
@@ -824,6 +826,17 @@ def _fit_multi_loo1_wls(
     best_coefficients = np.empty(0)
     stop_reason = "h_min"
     outer_iteration = 0
+    need_observables = (
+        loo1_cfg.safe_step_selection
+        or loo1_cfg.debias_spectrum
+        or loo1_cfg.freeze_weak_axes
+    )
+    step_obs_list: list[dict[str, object]] = []
+    step_snapshots: list[
+        tuple[np.ndarray, np.ndarray, dict[str, object], np.ndarray]
+    ] = []
+    frozen_h: list[float | None] = [None] * index_dim
+    prev_index_for_freeze: np.ndarray | None = None
 
     while True:
         effective_tensor = "orthogonal" if outer_iteration == 0 else config.multi_tensor
@@ -900,6 +913,85 @@ def _fit_multi_loo1_wls(
             coefficients = raw_coefficients @ rotation.T
             diagnostics = dict(result.diagnostics)
 
+        step_obs: dict[str, object] | None = None
+        if need_observables:
+            step_obs = compute_loo1_step_observables(
+                index.T,
+                training_X,
+                neighborhoods,
+                ridge=loo1_cfg.ridge,
+                leverage_cap=loo1_cfg.leverage_cap,
+                smooth_cap_eps=loo1_cfg.smooth_cap_eps,
+                center_chunk=loo1_cfg.center_chunk,
+            )
+            step_obs_list.append(step_obs)
+            admissible_risks = [
+                float(obs["norm_risk"])  # type: ignore[arg-type]
+                for obs in step_obs_list
+                if np.isfinite(float(obs["norm_risk"]))  # type: ignore[arg-type]
+                and float(obs["rho"]) >= loo1_cfg.rho_min  # type: ignore[arg-type]
+                and float(obs["n_eff"])  # type: ignore[arg-type]
+                >= loo1_cfg.c_eff_min * len(training_X)
+            ]
+            if not admissible_risks:
+                admissible_risks = [
+                    float(obs["norm_risk"])  # type: ignore[arg-type]
+                    for obs in step_obs_list
+                    if np.isfinite(float(obs["norm_risk"]))  # type: ignore[arg-type]
+                ]
+            running_sigma2 = min(admissible_risks) if admissible_risks else 0.0
+            e_hat = np.asarray(step_obs["slope_energy"], dtype=float)
+            nu_hat = np.asarray(step_obs["noise_var_factor"], dtype=float)
+
+            if loo1_cfg.debias_spectrum:
+                floor_e = 1e-12 * max(float(e_hat[0]), 1e-12)
+                sig_energy = np.maximum(e_hat - running_sigma2 * nu_hat, floor_e)
+                ratios = np.maximum(sig_energy / sig_energy[0], 1e-12)
+                if loo1_cfg.spectrum_exponent == 0.0:
+                    eigenvalues = np.ones(index_dim, dtype=float)
+                else:
+                    eigenvalues = np.power(ratios, 0.5 * loo1_cfg.spectrum_exponent)
+                    eigenvalues[0] = 1.0
+
+            if loo1_cfg.freeze_weak_axes:
+                if prev_index_for_freeze is not None:
+                    cos_mat = np.abs(index @ prev_index_for_freeze.T)
+                    new_frozen: list[float | None] = [None] * index_dim
+                    used_prev: set[int] = set()
+                    for a_idx in range(index_dim):
+                        best_prev = int(np.argmax(cos_mat[a_idx]))
+                        if (
+                            best_prev not in used_prev
+                            and float(cos_mat[a_idx, best_prev]) >= 0.5
+                            and frozen_h[best_prev] is not None
+                        ):
+                            new_frozen[a_idx] = frozen_h[best_prev]
+                            used_prev.add(best_prev)
+                    frozen_h = new_frozen
+                # Freeze only after initial bias-dominated steps (k >= 2).
+                if outer_iteration >= 2:
+                    f_vals = e_hat / np.maximum(running_sigma2 * nu_hat, 1e-30)
+                    for a_idx in range(1, index_dim):
+                        if (
+                            frozen_h[a_idx] is None
+                            and float(f_vals[a_idx])
+                            < 1.0 + loo1_cfg.snr_freeze_threshold
+                        ):
+                            frozen_h[a_idx] = float(
+                                h / np.sqrt(max(float(eigenvalues[a_idx]), 1e-12))
+                            )
+                prev_index_for_freeze = index.copy()
+
+            if loo1_cfg.safe_step_selection:
+                step_snapshots.append(
+                    (
+                        index.copy(),
+                        eigenvalues.copy(),
+                        diagnostics,
+                        coefficients.copy(),
+                    )
+                )
+
         outer_iteration += 1
         final_objective = float(cast(float, diagnostics["final_objective"]))
         fit_error = final_objective / float(np.sum(neighborhoods.mass))
@@ -920,6 +1012,22 @@ def _fit_multi_loo1_wls(
                 "solver": diagnostics,
             }
         )
+        if step_obs is not None:
+            trace[-1]["observables"] = {
+                "raw_risk": float(step_obs["raw_risk"]),  # type: ignore[arg-type]
+                "rho": float(step_obs["rho"]),  # type: ignore[arg-type]
+                "norm_risk": float(step_obs["norm_risk"]),  # type: ignore[arg-type]
+                "n_eff": float(step_obs["n_eff"]),  # type: ignore[arg-type]
+                "mu_max": float(step_obs["mu_max"]),  # type: ignore[arg-type]
+                "slope_energy": tuple(
+                    float(v) for v in np.asarray(step_obs["slope_energy"], dtype=float)
+                ),
+                "noise_var_factor": tuple(
+                    float(v)
+                    for v in np.asarray(step_obs["noise_var_factor"], dtype=float)
+                ),
+                "frozen_h": tuple(frozen_h),
+            }
         if trace_indices:
             row = trace[-1]
             row.update(diagnostics)
@@ -948,6 +1056,15 @@ def _fit_multi_loo1_wls(
         next_h = h / config.a
         if next_h < config.h_min:
             break
+
+        if loo1_cfg.freeze_weak_axes:
+            for a_idx in range(1, index_dim):
+                fh = frozen_h[a_idx]
+                if fh is not None and fh > 0.0:
+                    cap_ell = (next_h / fh) ** 2
+                    eigenvalues[a_idx] = float(
+                        max(min(float(eigenvalues[a_idx]), cap_ell), 1e-12)
+                    )
 
         with profiler.stage("update"):
             if use_streaming:
@@ -978,6 +1095,8 @@ def _fit_multi_loo1_wls(
             if next_factor is None:
                 stop_reason = "local_mass_limit"
                 break
+            if loo1_cfg.monotone_alpha_cap:
+                next_factor = min(float(next_factor), float(factor))
             factor = next_factor
             h = float(next_h)
 
@@ -985,12 +1104,29 @@ def _fit_multi_loo1_wls(
     if trace_indices:
         trace[-1]["stop_reason"] = stop_reason
     selected_iteration = outer_iteration - 1
+    safe_selection_info: dict[str, object] | None = None
     if config.select_step == "best":
-        index = best_index
-        eigenvalues = best_eigenvalues
-        diagnostics = best_diagnostics
-        coefficients = best_coefficients
-        selected_iteration = best_iteration
+        if loo1_cfg.safe_step_selection and step_obs_list:
+            safe_selection_info = select_safe_step(
+                step_obs_list,
+                n_eval=len(training_X),
+                rho_min=loo1_cfg.rho_min,
+                c_eff_min=loo1_cfg.c_eff_min,
+                snr_guard_threshold=loo1_cfg.snr_guard_threshold,
+                lepskii_multiplier=loo1_cfg.lepskii_multiplier,
+            )
+            selected_iteration = int(
+                safe_selection_info["selected_iteration"]  # type: ignore[arg-type]
+            )
+            index, eigenvalues, diagnostics, coefficients = step_snapshots[
+                selected_iteration
+            ]
+        else:
+            index = best_index
+            eigenvalues = best_eigenvalues
+            diagnostics = best_diagnostics
+            coefficients = best_coefficients
+            selected_iteration = best_iteration
 
     metadata: dict[str, object] = {
         "experimental_centers": experimental_metadata(config),
@@ -1006,12 +1142,21 @@ def _fit_multi_loo1_wls(
         "estimator": config.estimator,
         "direction_mode": "none",
         "multi_tensor": config.multi_tensor,
-        "selection": config.select_step,
+        "selection": (
+            "safe"
+            if config.select_step == "best" and loo1_cfg.safe_step_selection
+            else config.select_step
+        ),
+        "safe_selection": safe_selection_info,
         "selected_iteration": selected_iteration,
         "selected_error": (
-            best_error
-            if config.select_step == "best"
-            else trace[selected_iteration]["err"]
+            float(safe_selection_info["selected_norm_risk"])  # type: ignore[arg-type]
+            if safe_selection_info is not None
+            else (
+                best_error
+                if config.select_step == "best"
+                else trace[selected_iteration]["err"]
+            )
         ),
         "selected_eigenvalues": tuple(float(value) for value in eigenvalues),
         "initial_quality": initial_quality,
