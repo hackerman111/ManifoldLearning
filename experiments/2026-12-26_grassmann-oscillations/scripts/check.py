@@ -6,7 +6,8 @@ from audit import information, spectrum
 from harmonic import _loss_gradient, fit_harmonics, refit
 from multiscale import design_points, estimate
 from recover import recover
-from run_osc import CFG, np, sample, target
+from residual import inputs, rescue
+from run_osc import CFG, OUT, np, sample, target
 from run_scales import dataset, path
 
 
@@ -58,6 +59,16 @@ def check_design():
         np.testing.assert_allclose(x[sub], s * z[sub] + np.sqrt(1 - s * s) * anchor)
 
 
+def check_residual():
+    x, y, _ = inputs("single", 262005)
+    data = json.loads((OUT / "raw/single/8-262005.json").read_text())
+    base = np.array(data["fits"]["pool"]["basis"])
+    corrected, errors = rescue(x, y, base)
+    assert errors[1] < errors[0]
+    np.testing.assert_allclose(corrected.T @ corrected, np.eye(3), atol=1e-12)
+    np.testing.assert_allclose(errors, [0.2282090926, 0.1151532336], atol=1e-9, rtol=0)
+
+
 def check_replays():
     def compare(b, saved):
         q = np.array(saved["basis"])
@@ -80,6 +91,12 @@ def check_replays():
 
 
 if __name__ == "__main__":
-    for check in (check_gradient, check_phase, check_design, check_replays):
+    for check in (
+        check_gradient,
+        check_phase,
+        check_design,
+        check_residual,
+        check_replays,
+    ):
         check()
         print(check.__name__, "OK", flush=True)
