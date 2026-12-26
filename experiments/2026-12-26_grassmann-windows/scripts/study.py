@@ -32,7 +32,7 @@ CFG = json.loads((HERE / "config.json").read_text())
 LEGACY = HERE.parent / CFG["profile"]
 sys.path[:0] = [str(ROOT), str(LEGACY / "scripts")]
 import run as reference
-from pooled import refine
+from pooled import refine, select_basis
 
 from ADP import AdaptiveCentersConfig, ADP_Config, ADP_multi_index, ADP_solver
 from ADP.solver.grassman import solve
@@ -151,7 +151,7 @@ def fit(job):
             basis=basis.tolist(),
             **reference.scores(basis, truth),
         )
-        if group == "holdout" and arm != "mave":
+        if group in ("holdout", "repeat", "path") and arm != "mave":
             before = time.perf_counter()
             other = refine(x, y, basis)
             result["secondary"] = dict(
@@ -159,6 +159,18 @@ def fit(job):
                 basis=other.tolist(),
                 **reference.scores(other, truth),
             )
+        if group == "path" and arm == "grass":
+            bases = [r["basis"] for r in model.trace_]
+            result["pilots"] = [b.tolist() for b in bases]
+            for label, correct in (("select", False), ("select+pooled", True)):
+                before = time.perf_counter()
+                other, scores = select_basis(x, y, bases, correct=correct)
+                result[label] = dict(
+                    seconds=time.perf_counter() - before,
+                    basis=other.tolist(),
+                    scores=scores,
+                    **reference.scores(other, truth),
+                )
         result["status"] = "ok"
         json.dumps(result, allow_nan=False)
     except Exception:

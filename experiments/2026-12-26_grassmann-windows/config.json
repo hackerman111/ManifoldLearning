@@ -17,13 +17,16 @@
     "floor_wide":["floor","wide"], "candidate":["local","floor","wide"]
   },
   "groups":{
+    "path":{"first":261400,"count":30,"noise":[0.3],"arms":["grass","mave"]},
     "holdout":{"first":261200,"count":20,"noise":[0.3],"arms":["grass","candidate","mave"]},
+    "repeat":{"first":261300,"count":20,"noise":[0.3],"arms":["grass","candidate","mave"]},
     "ablation":{"first":12120,"small_first":12130,"count":6,"families":["additive","localized","weak","mixture"],"noise":[0.3],"arms":["grass","local","floor","wide","local_floor","local_wide","floor_wide","candidate","mave"]},
     "noise":{"first":261200,"count":6,"families":["additive"],"noise":[0.0,0.6],"arms":["grass","candidate","mave"]},
     "full":{"first":261200,"count":10,"families":["additive"],"noise":[0.3],"N_phi":null,"arms":["grass","candidate","mave"]}
   },
   "severe_sine":0.9,
   "bootstrap":{"draws":20000,"seed":261226},
+  "path_check":"Follow-up only on new seeds. Compare original Grassmann and MEANMAVE with original plus four fixed corrections, selecting from all original outer iterates by training MSE of the same cubic/RBF link, and selecting by the same MSE after applying four corrections per iterate. No change of windows or additional solver calls. Score EDR, weak axes and losses separately.",
   "primary":"candidate vs grass and mave. Lower or equal observed mean EDR over all seven and separately on additive, weak and mixture. Also compare the weak true axis sine on each of the three with no margin and count severe losses. No parameter tuning on holdout.",
   "secondary":"Separate post-processing comparison on frozen grass and candidate pilots only. Four tangent steps with a cubic and 64 radial features of width 1 and ridge 0.5 on the radial block. Never used to select the primary basis."
 }
