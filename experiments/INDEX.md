@@ -1,0 +1,7 @@
+| Date | Slug | Git SHA | Status | Key Result | Path |
+|---|---|---|---|---|---|
+| 2026-12-12 | grassmann-weak | dd67e0c | In progress | [OPEN_GAP] Weak directions vs MEANMAVE | [report](2026-12-12_grassmann-weak/README.md) |
+| 2026-12-15 | direct-wls-vs-adp | e6b4f0c | Done | [VERIFIED_NUMERICALLY] Direct WLS beats ADP on 8/8 MI2 & high-d SI (2-3x faster); trails LOO1_WLS on MI3-imbal | [report](2026-12-15_direct-wls-vs-adp/README.md) |
+| 2026-12-15 | adp-grassmann-control-variate | e6b4f0c | Done | [VERIFIED_NUMERICALLY] Orthogonal mixture CV lifts MI3-imbal A3 0.661->0.765 (8/10 seeds) & fixes MI2-mult-d40 0.189->0.066; OracleCV ceiling A3_ok=0.934 exposes select_step bottleneck | [report](2026-12-15_adp-grassmann-control-variate/README.md) |
+| 2026-12-22 | u-stat-adp-hypothesis | e6b4f0c | Done | [VERIFIED_NUMERICALLY] Idea 1 (U_pool/U_resid) doubles 1-step saddle depth & lifts MI3-imbal A3 0.634->0.743 (8/10) + fixes MI2-mult-d40 (0.349->0.064), but fails 7-families mean (0.186/0.199 vs 0.179) due to negative-definite over-subtraction on multiplicative/localized + select_step | [report](2026-12-22_u-stat-adp-hypothesis/README.md) |
+| 2026-12-22 | whitened-moments-adp | e6b4f0c | Done | [VERIFIED_NUMERICALLY] Whitened moments + Lambda=I_m + AO/Grassmann reproduces ADP.tex (79/90, med D=0.0559 with +G); on 7-families (n=1000, d=25), distribution-free white_grass beats grass & MEANMAVE (6-non-osc 0.142 vs 0.179/0.159), +G reaches 0.112 (degrades localized/saturating) | [report](2026-12-22_whitened-moments-adp/README.md) |

@@ -1,0 +1,49 @@
+{
+  "description": "Orthogonal Mixture Control-Variate Debiasing for ADP_Grassmann: weak-axis dissection & multi-index benchmark",
+  "n": 1000,
+  "sigma_x": 1.0,
+  "common": {
+    "N_J": 250,
+    "lambda_penalty": 0.05,
+    "center_displacement": 0.0,
+    "grassmann_max_steps": 20,
+    "grassmann_tol": 1e-6
+  },
+  "control_variate": {
+    "n_centers": 40,
+    "n_folds": 5,
+    "ridge_grid": [1e-4, 1e-3, 1e-2, 1e-1, 1.0, 10.0],
+    "bandwidth_scale": 1.0,
+    "local_ridge": 1e-6,
+    "eta_mode": "auto",
+    "eta": 1.0,
+    "min_step": 0,
+    "degree_poly": 2
+  },
+  "suite_a_weak_axis": {
+    "seeds": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    "noiseless_seeds": [0, 1, 2, 3, 4],
+    "d": 25,
+    "m": 3,
+    "sigma": 0.3,
+    "tau": 0.0,
+    "N_loc": 30,
+    "N_phi": 12,
+    "h_min": 0.5,
+    "wide_N_loc": 50,
+    "wide_h_min": 0.85
+  },
+  "suite_b_multi_index": {
+    "seeds": [0, 1, 2, 3, 4],
+    "N_loc": 20,
+    "N_phi": 40,
+    "cases": [
+      {"name": "MI2-add-d20-t0", "fn": "add2", "d": 20, "m": 2, "sigma": 0.2, "tau": 0.0},
+      {"name": "MI2-add-d40-t0", "fn": "add2", "d": 40, "m": 2, "sigma": 0.2, "tau": 0.0},
+      {"name": "MI2-add-d20-t04", "fn": "add2", "d": 20, "m": 2, "sigma": 0.2, "tau": 0.4},
+      {"name": "MI2-mult-d20-t0", "fn": "mult2", "d": 20, "m": 2, "sigma": 0.2, "tau": 0.0},
+      {"name": "MI2-mult-d40-t0", "fn": "mult2", "d": 40, "m": 2, "sigma": 0.2, "tau": 0.0},
+      {"name": "MI2-mult-d20-t04", "fn": "mult2", "d": 20, "m": 2, "sigma": 0.2, "tau": 0.4}
+    ]
+  }
+}

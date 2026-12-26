@@ -1,0 +1,46 @@
+{
+  "experiment": "2026-12-15_direct-wls-vs-adp",
+  "seeds": [0, 1, 2, 3, 4],
+  "n": 1000,
+  "sigma_x": 1.0,
+  "single_index": {
+    "N_loc": 20,
+    "N_J": 250,
+    "N_phi": 20,
+    "lambda_penalty": 0.05,
+    "center_displacement": 0.0,
+    "a": 1.4142135623730951,
+    "max_steps": 3,
+    "cases": [
+      {"name": "SI-sin3-d10-t0", "fn": "sin3", "d": 10, "sigma": 0.2, "tau": 0.0},
+      {"name": "SI-sin3-d20-t0", "fn": "sin3", "d": 20, "sigma": 0.2, "tau": 0.0},
+      {"name": "SI-sin3-d40-t0", "fn": "sin3", "d": 40, "sigma": 0.2, "tau": 0.0},
+      {"name": "SI-sin3-d60-t0", "fn": "sin3", "d": 60, "sigma": 0.2, "tau": 0.0},
+      {"name": "SI-xsin3-d10-t0", "fn": "xsin3", "d": 10, "sigma": 0.2, "tau": 0.0},
+      {"name": "SI-xsin3-d20-t0", "fn": "xsin3", "d": 20, "sigma": 0.2, "tau": 0.0},
+      {"name": "SI-xsin3-d40-t0", "fn": "xsin3", "d": 40, "sigma": 0.2, "tau": 0.0},
+      {"name": "SI-xsin3-d20-t04", "fn": "xsin3", "d": 20, "sigma": 0.2, "tau": 0.4},
+      {"name": "SI-xsin3-d20-t04-s05", "fn": "xsin3", "d": 20, "sigma": 0.5, "tau": 0.4},
+      {"name": "SI-sin3-d20-t04", "fn": "sin3", "d": 20, "sigma": 0.2, "tau": 0.4}
+    ]
+  },
+  "multi_index": {
+    "N_loc": 20,
+    "N_J": 250,
+    "N_phi": 40,
+    "lambda_penalty": 0.05,
+    "center_displacement": 0.0,
+    "max_steps": 5,
+    "cases": [
+      {"name": "MI2-add-d10-t0", "fn": "add2", "m": 2, "d": 10, "sigma": 0.2, "tau": 0.0},
+      {"name": "MI2-add-d20-t0", "fn": "add2", "m": 2, "d": 20, "sigma": 0.2, "tau": 0.0},
+      {"name": "MI2-add-d40-t0", "fn": "add2", "m": 2, "d": 40, "sigma": 0.2, "tau": 0.0},
+      {"name": "MI2-add-d20-t04", "fn": "add2", "m": 2, "d": 20, "sigma": 0.2, "tau": 0.4},
+      {"name": "MI2-mult-d10-t0", "fn": "mult2", "m": 2, "d": 10, "sigma": 0.2, "tau": 0.0},
+      {"name": "MI2-mult-d20-t0", "fn": "mult2", "m": 2, "d": 20, "sigma": 0.2, "tau": 0.0},
+      {"name": "MI2-mult-d40-t0", "fn": "mult2", "m": 2, "d": 40, "sigma": 0.2, "tau": 0.0},
+      {"name": "MI2-mult-d20-t04", "fn": "mult2", "m": 2, "d": 20, "sigma": 0.2, "tau": 0.4},
+      {"name": "MI3-imbal-d25-t0", "fn": "imbal3", "m": 3, "d": 25, "sigma": 0.3, "tau": 0.0, "N_loc": 30, "N_phi": 60}
+    ]
+  }
+}

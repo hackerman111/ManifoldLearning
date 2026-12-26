@@ -1,0 +1,19 @@
+{
+  "base": "dd67e0c40790da563129eb33b3dc8d1f044472fb",
+  "design": "3ead258a8cc2fc3fb380fd09dbcbc712400363f7",
+  "adp": {"N_loc":30, "N_phi":12, "h_min":0.5, "index_init":"local", "select_step":"best", "estimator":"new", "lambda_penalty":0.05},
+  "center_fraction":0.85, "N_lin_over_d":2,
+  "solver":{"max_steps":20, "local_ridge":0.0, "tol":1e-6},
+  "sets":{
+    "select":{"seeds":[0,1,7],"n":1000,"d":25,"noise":[0.3]},
+    "test":{"seeds":[12120,12121,12122,12123,12124,12125,12126,12127,12128,12129],"n":1000,"d":25,"noise":[0.3]},
+    "noise":{"seeds":[0,1,7],"n":1000,"d":25,"noise":[0,0.6],"cases":["additive"]},
+    "live":{"seeds":[12120,12121,12122,12123,12124,12125,12126,12127,12128,12129],"n":1000,"d":25,"noise":[0.3],"cases":["additive"],"override":{"N_phi":null}},
+    "weak":{"seeds":[12130,12131,12132,12133,12134,12135,12136,12137,12138,12139],"n":960,"d":8,"noise":[0.3],"cases":["weak","mixture"],"override":{"N_phi":null,"h_min":0.7,"N_loc":20}},
+    "budget":{"seeds":[0,1,7],"n":1000,"d":25,"noise":[0.3],"cases":["additive"],"max_steps":80}
+  },
+  "candidates":["p1","p2","p3","anchor","white"],
+  "selected":"p1",
+  "selection_rule":"Admit only complete candidates strictly improving the three selection means over Grassmann (additive EDR, additive b3 sine, all-family EDR). Choose lowest additive EDR. Skip test if no qualifying arm. No tuning on test.",
+  "comparison":"On test report candidate minus MEANMAVE, raw EDR and sin(theta_max) by family, b3 sine on additive. Compare means directly, no equivalence margin. Count severe loss at sine >=0.9 as a descriptive threshold only."
+}
