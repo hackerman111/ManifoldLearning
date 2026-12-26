@@ -1,0 +1,15 @@
+{
+  "base": "dc4d4de",
+  "archive": "3ead258a8cc2fc3fb380fd09dbcbc712400363f7",
+  "grassmann_protocol": "2026-12-26_grassmann-windows",
+  "n": 1000, "d": 25, "m": 3, "noise": 0.3,
+  "independent": [0.5, 1, 1.5, 2, 3, 4, 6, 8],
+  "clustered": [3, 4, 6, 8],
+  "pilot_size": 400, "pilot_scale": 0.15,
+  "anchor_stream": 71, "harmonic_stream": 1,
+  "selection_seeds": "0-19, 261400-261429",
+  "first_seed": 261600, "replicates": 15, "replicates_at_8": 30,
+  "bootstrap": {"seed": 261226, "draws": 20000},
+  "primary": "Unmodified independent draws at a=8. Compare final mean EDR with pooled and MEANMAVE, count EDR <= 0.1 and worst principal sine >= 0.9. Count recovery only if EDR <= 0.1.",
+  "separate": "Clustered samples change the joint input law. Compare warm starts to Grassmann, pooled, full-sample harmonic regression and MEANMAVE on these same samples. Never pool with independent rows."
+}
