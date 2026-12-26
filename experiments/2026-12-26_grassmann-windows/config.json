@@ -1,0 +1,29 @@
+{
+  "base": "825767f9ad426083563e4fb9855315c88583fc68",
+  "implementation": "9f7b8921eb00fb63e3ee94c1e66fe314206c87e2",
+  "design": "3ead258a8cc2fc3fb380fd09dbcbc712400363f7",
+  "profile": "2026-12-12_grassmann-weak",
+  "adp": {"index_init":"local","estimator":"new","select_step":"best","lambda_penalty":0.05},
+  "center_fraction":0.85, "N_lin_over_d":2,
+  "solver":{"max_steps":20,"tol":1e-6,"local_ridge":0.0},
+  "seven":["additive","quadratic","multiplicative","oscillatory","saturating","localized","nonsmooth"],
+  "two":["weak","mixture"],
+  "large":{"n":1000,"d":25,"m":3,"N_loc":30,"h_min":0.5,"N_phi":12},
+  "small":{"n":960,"d":8,"m":2,"N_loc":20,"h_min":0.7,"N_phi":null},
+  "lambda_floor":0.5,"relax_below_h":2.0,
+  "arms":{
+    "grass":[], "local":["local"], "floor":["floor"], "wide":["wide"],
+    "local_floor":["local","floor"], "local_wide":["local","wide"],
+    "floor_wide":["floor","wide"], "candidate":["local","floor","wide"]
+  },
+  "groups":{
+    "holdout":{"first":261200,"count":20,"noise":[0.3],"arms":["grass","candidate","mave"]},
+    "ablation":{"first":12120,"small_first":12130,"count":6,"families":["additive","localized","weak","mixture"],"noise":[0.3],"arms":["grass","local","floor","wide","local_floor","local_wide","floor_wide","candidate","mave"]},
+    "noise":{"first":261200,"count":6,"families":["additive"],"noise":[0.0,0.6],"arms":["grass","candidate","mave"]},
+    "full":{"first":261200,"count":10,"families":["additive"],"noise":[0.3],"N_phi":null,"arms":["grass","candidate","mave"]}
+  },
+  "severe_sine":0.9,
+  "bootstrap":{"draws":20000,"seed":261226},
+  "primary":"candidate vs grass and mave. Lower or equal observed mean EDR over all seven and separately on additive, weak and mixture. Also compare the weak true axis sine on each of the three with no margin and count severe losses. No parameter tuning on holdout.",
+  "secondary":"Separate post-processing comparison on frozen grass and candidate pilots only. Four tangent steps with a cubic and 64 radial features of width 1 and ridge 0.5 on the radial block. Never used to select the primary basis."
+}
