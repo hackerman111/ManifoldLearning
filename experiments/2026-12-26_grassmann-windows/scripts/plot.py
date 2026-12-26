@@ -111,11 +111,15 @@ def plot(arms, groups, stem, heading):
         handletextpad=0.2,
     )
     for ext in ["svg", "png", "pdf"]:
+        path = ROOT / f"plots/{stem}.{ext}"
         fig.savefig(
-            ROOT / f"plots/{stem}.{ext}",
+            path,
             dpi=300,
             metadata={"Date": None} if ext == "svg" else {},
         )
+        if ext == "svg":
+            lines = path.read_text().splitlines()
+            path.write_text("".join(line.rstrip() + "\n" for line in lines))
     plt.close(fig)
 
 
