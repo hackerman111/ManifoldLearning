@@ -6,8 +6,10 @@ from math import sqrt
 
 import numpy as np
 
+from .control_variate import ControlVariateConfig
 from .experimental_centers import AdaptiveCentersConfig
 from .loo1_wls import LOO1WLSConfig
+from .whitened_moments import WhitenedMomentsConfig
 
 
 def epanechnikov(value: np.ndarray) -> np.ndarray:
@@ -51,6 +53,8 @@ class ADP_Config:
     gpu_solver: bool = False
     experimental_centers: AdaptiveCentersConfig | None = None
     loo1_wls: LOO1WLSConfig | None = None
+    control_variate: ControlVariateConfig | None = None
+    whitened_moments: WhitenedMomentsConfig | None = None
 
     def __post_init__(self) -> None:
         """Проверить границы конфигурации до запуска численного алгоритма.
@@ -93,8 +97,10 @@ class ADP_Config:
             raise ValueError(
                 "index_init must be 'local', 'local-cv', 'pilot', or 'random'"
             )
-        if self.estimator not in {"new", "legacy", "loo1_wls"}:
-            raise ValueError("estimator must be 'new', 'legacy', or 'loo1_wls'")
+        if self.estimator not in {"new", "legacy", "loo1_wls", "direct_wls"}:
+            raise ValueError(
+                "estimator must be 'new', 'legacy', 'loo1_wls', or 'direct_wls'"
+            )
         if self.direction_mode not in {"auto", "isotropic", "localized"}:
             raise ValueError(
                 "direction_mode must be 'auto', 'isotropic', or 'localized'"
@@ -124,3 +130,27 @@ class ADP_Config:
                 raise TypeError("loo1_wls must be LOO1WLSConfig")
             if self.estimator != "loo1_wls":
                 raise ValueError("loo1_wls requires estimator='loo1_wls'")
+        if self.control_variate is not None:
+            if not isinstance(self.control_variate, ControlVariateConfig):
+                raise TypeError("control_variate must be ControlVariateConfig")
+            if self.estimator not in {"new", "legacy"}:
+                raise ValueError(
+                    "control_variate requires estimator='new' or 'legacy'"
+                )
+            if self.gpu:
+                raise NotImplementedError(
+                    "control_variate does not support gpu=True"
+                )
+        if self.whitened_moments is not None:
+            if not isinstance(self.whitened_moments, WhitenedMomentsConfig):
+                raise TypeError("whitened_moments must be WhitenedMomentsConfig")
+            if self.estimator != "new":
+                raise ValueError("whitened_moments requires estimator='new'")
+            if self.gpu:
+                raise NotImplementedError(
+                    "whitened_moments does not support gpu=True"
+                )
+            if self.control_variate is not None:
+                raise ValueError(
+                    "whitened_moments cannot be combined with control_variate"
+                )

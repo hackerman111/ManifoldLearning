@@ -10,6 +10,8 @@ import numpy as np
 from ...engine.common import utils
 from ...engine.common.index_fit import fit_index
 from ...engine.common.logger import IndexProfiler
+from ...solver.ao import solve as solve_ao
+from ...solver.direct_wls import solve as solve_direct_wls
 from ...solver.grassman import solve as solve_grassman
 from ...solver.loo1_wls import solve as solve_loo1_wls
 from ...solver.LSMR import HPAOResult, solve as solve_lsmr
@@ -32,11 +34,14 @@ class ADP_multi_index:
         self.index_dim = model_utils.validate_index_dim(index_dim)
         self.config = config or ADP_Config()
         if solver is None:
-            self.solver = (
-                ADP_solver(solve_loo1_wls)
-                if self.config.estimator == "loo1_wls"
-                else ADP_solver(solve_lsmr, max_steps=5, tol=1e-6)
-            )
+            if self.config.estimator == "loo1_wls":
+                self.solver = ADP_solver(solve_loo1_wls)
+            elif self.config.estimator == "direct_wls":
+                self.solver = ADP_solver(solve_direct_wls, max_steps=5, tol=1e-6)
+            elif self.config.whitened_moments is not None:
+                self.solver = ADP_solver(solve_ao, max_steps=5)
+            else:
+                self.solver = ADP_solver(solve_lsmr, max_steps=5, tol=1e-6)
         else:
             self.solver = solver
         self.ADP_multi_index_result = ADP_multi_index_result
@@ -83,11 +88,48 @@ class ADP_multi_index:
 
             solve_fn = _solve_loo1
             use_metric_context = False
+        elif config.estimator == "direct_wls":
+            if config.gpu:
+                raise NotImplementedError(
+                    "estimator='direct_wls' does not support gpu=True"
+                )
+            if solver.method in (solve_lsmr, solve_grassman, solve_loo1_wls):
+                raise ValueError(
+                    "estimator='direct_wls' requires ADP.solver.direct_wls.solve"
+                )
+
+            def _solve_direct(
+                index: np.ndarray,
+                context: object,
+            ) -> HPAOResult:
+                return solver.method(
+                    index,
+                    context,
+                    lambda_prox=config.lambda_penalty,
+                    **solver.settings,
+                )
+
+            solve_fn = _solve_direct
+            use_metric_context = False
         else:
             if config.gpu_solver and solver.method not in (solve_lsmr, solve_grassman):
                 raise NotImplementedError(
                     "gpu_solver supports built-in LSMR or Grassmann; "
                     "use gpu=True, gpu_solver=False for CPU solvers"
+                )
+            wm_cfg = config.whitened_moments
+            active_guard = (
+                wm_cfg.guard
+                if (
+                    wm_cfg is not None
+                    and wm_cfg.guard is not None
+                    and wm_cfg.guard.radius < 1.0
+                )
+                else None
+            )
+            if active_guard is not None and solver.method is not solve_ao:
+                raise ValueError(
+                    "active TrajectoryGuard requires ADP.solver.ao.solve"
                 )
 
             def _solve_hpao(
@@ -95,12 +137,15 @@ class ADP_multi_index:
                 statistics: ADP_Statistics,
                 **metric_context: object,
             ) -> HPAOResult:
+                extra = dict(metric_context)
+                if active_guard is not None:
+                    extra["guard"] = active_guard
                 return solver.fit_current(
                     statistics,
                     index,
                     normalized=config.estimator == "new",
                     lambda_prox=config.lambda_penalty,
-                    **metric_context,
+                    **extra,
                 )
 
             solve_fn = _solve_hpao

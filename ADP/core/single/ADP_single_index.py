@@ -9,6 +9,7 @@ import numpy as np
 
 from ...engine.common.index_fit import fit_index
 from ...engine.common.logger import IndexProfiler
+from ...solver.direct_wls import solve as solve_direct_wls
 from ...solver.LSMR import solve as solve_lsmr
 from ..ADP_Config import ADP_Config
 from ..ADP_Solver import ADP_solver
@@ -24,7 +25,14 @@ class ADP_single_index:
     ) -> None:
         """Выбрать актуальный HPAO solver; custom solver возвращает HPAOResult."""
         self.config = config or ADP_Config()
-        self.solver = solver or ADP_solver(solve_lsmr, max_steps=3, tol=1e-6)
+        if solver is None:
+            self.solver = (
+                ADP_solver(solve_direct_wls, max_steps=3, tol=1e-6)
+                if self.config.estimator == "direct_wls"
+                else ADP_solver(solve_lsmr, max_steps=3, tol=1e-6)
+            )
+        else:
+            self.solver = solver
         self.ADP_single_index_result = ADP_single_index_result
 
     def fit(
@@ -40,10 +48,28 @@ class ADP_single_index:
         выбор best/last и независимые потоки centers/init/directions.
         """
         config, solver = self.config, self.solver
-        if config.gpu_solver and solver.method is not solve_lsmr:
-            raise NotImplementedError(
-                "gpu_solver supports built-in LSMR only; "
-                "use gpu=True, gpu_solver=False for CPU solvers"
+        if config.estimator == "direct_wls":
+            if config.gpu:
+                raise NotImplementedError(
+                    "estimator='direct_wls' does not support gpu=True"
+                )
+            solve_fn = lambda index, context: solver.method(
+                index,
+                context,
+                lambda_prox=config.lambda_penalty,
+                **solver.settings,
+            )
+        else:
+            if config.gpu_solver and solver.method is not solve_lsmr:
+                raise NotImplementedError(
+                    "gpu_solver supports built-in LSMR only; "
+                    "use gpu=True, gpu_solver=False for CPU solvers"
+                )
+            solve_fn = lambda index, statistics: solver.fit_current(
+                statistics,
+                index,
+                normalized=config.estimator == "new",
+                lambda_prox=config.lambda_penalty,
             )
         profiler = IndexProfiler()
         try:
@@ -54,12 +80,7 @@ class ADP_single_index:
                 mode="single",
                 index_dim=1,
                 profiler=profiler,
-                solve=lambda index, statistics: solver.fit_current(
-                    statistics,
-                    index,
-                    normalized=config.estimator == "new",
-                    lambda_prox=config.lambda_penalty,
-                ),
+                solve=solve_fn,
                 progress=progress,
                 trace_indices=True,
             )

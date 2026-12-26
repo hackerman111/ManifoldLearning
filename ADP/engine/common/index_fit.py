@@ -13,6 +13,8 @@ from ...core.ADP_Config import ADP_Config
 from ...core.ADP_Statistic import ADP_Statistics
 from ...core.experimental_centers import AdaptiveCentersConfig
 from ...core.loo1_wls import LOO1WLSConfig
+from ...core.whitened_moments import WhitenedMomentsConfig
+from ...solver.direct_wls import build_direct_wls_context
 from ...solver.LSMR import HPAOResult
 from . import utils
 from .calculus import (
@@ -24,12 +26,18 @@ from .calculus import (
     pairwise_distance2,
     search_bandwidth,
 )
+from .control_variate import (
+    ControlVariateDiagnostics,
+    calculate_control_variate_statistics,
+    fit_cross_fitted_mixture,
+)
 from .experimental_geometry import projected_components
 from .experimental_step import (
     experimental_metadata,
     experimental_statistics,
     validate_experiment,
 )
+from .gaussian_refine import refine_gaussian, subspace_distance_fast
 from .initialize import (
     initialize_basis_local_with_spectrum,
     initialize_basis_pilot,
@@ -48,6 +56,10 @@ from .loo1_wls import (
 )
 from .statistic import calculate_statistics
 from .weights import calculate_multi_weight, calculate_weight
+from .whitened_moments import (
+    WhitenedMomentsDiagnostics,
+    calculate_whitened_statistics,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,7 +92,9 @@ def validate_sizes(
     n_lin = config.N_lin or 2 * d
     n_centers = config.N_J or n
     n_directions = (
-        0 if config.estimator == "loo1_wls" else (config.N_phi or min(config.N_loc, d))
+        0
+        if config.estimator in {"loo1_wls", "direct_wls"}
+        else (config.N_phi or min(config.N_loc, d))
     )
     utils._check_model_sizes(
         n,
@@ -98,7 +112,11 @@ def validate_sizes(
             raise ValueError("N_loc cannot exceed the training-set size")
         if config.index_init in {"local", "local-cv"} and n_lin > training_size:
             raise ValueError("N_lin cannot exceed the training-set size")
-    if mode == "multi" and config.estimator != "loo1_wls" and n_directions <= index_dim:
+    if (
+        mode == "multi"
+        and config.estimator not in {"loo1_wls", "direct_wls"}
+        and n_directions <= index_dim
+    ):
         raise ValueError("N_phi must exceed index_dim in multi mode")
     return n_lin, n_centers, n_directions
 
@@ -137,7 +155,7 @@ def _initial_index(
             config.kernel,
             config.local_ridge,
             index_dim,
-            mass_weighted=config.estimator == "new",
+            mass_weighted=config.estimator in {"new", "direct_wls"},
             **({"ridge_selection": "loo"} if config.index_init == "local-cv" else {}),
         )
     index = basis[:, 0] if mode == "single" else basis.T
@@ -205,6 +223,27 @@ def canonical_index(
     return index, values / values[0]
 
 
+def _localization_eigenvalues(
+    eigenvalues: np.ndarray,
+    experiment: AdaptiveCentersConfig,
+    experimental_active: bool,
+    wm_cfg: WhitenedMomentsConfig | None,
+) -> np.ndarray:
+    """Map canonical squared singular values to localization tensor weights."""
+    if wm_cfg is not None:
+        if wm_cfg.spectrum_beta == 0.0:
+            loc = np.ones_like(eigenvalues, dtype=float)
+        else:
+            loc = np.power(
+                np.clip(eigenvalues, 0.0, None), 0.5 * wm_cfg.spectrum_beta
+            )
+    else:
+        loc = eigenvalues
+    if experimental_active:
+        loc = np.maximum(loc, experiment.lambda_floor)
+    return loc
+
+
 def fit_index(
     X: np.ndarray,
     Y: np.ndarray,
@@ -247,6 +286,9 @@ def fit_index(
             trace_indices=trace_indices,
         )
 
+    if config.estimator == "direct_wls" and config.gpu:
+        raise NotImplementedError("estimator='direct_wls' does not support gpu=True")
+
     X, Y = utils._prepare_xy(X, Y, require_overdetermined=config.index_init != "random")
     n, d = X.shape
     n_lin, n_centers, n_directions = validate_sizes(config, mode, n, d, index_dim)
@@ -260,6 +302,19 @@ def fit_index(
         require_cupy()  # Ошибка CUDA до дорогой CPU-инициализации.
     if config.h_min is None:
         raise ValueError("h_min must be configured for the current index engine")
+    wm_cfg = config.whitened_moments
+    active_guard = (
+        wm_cfg.guard
+        if (
+            wm_cfg is not None
+            and wm_cfg.guard is not None
+            and wm_cfg.guard.radius < 1.0
+        )
+        else None
+    )
+    if active_guard is not None and active_guard.reference.shape != (d, index_dim):
+        raise ValueError("guard reference shape must match (d, index_dim)")
+
     center_seed, init_seed, direction_seed = np.random.SeedSequence(config.seed).spawn(
         3
     )
@@ -301,18 +356,23 @@ def fit_index(
         test_Y = Y[center_indices]
 
         distance2 = pairwise_distance2(training_X, centers)
-        index, initial_eigenvalues = _initial_index(
-            mode,
-            d,
-            index_dim,
-            config,
-            training_X,
-            training_Y,
-            centers,
-            distance2,
-            n_lin,
-            np.random.default_rng(init_seed),
-        )
+        if active_guard is not None:
+            ref = active_guard.reference
+            index = ref[:, 0].copy() if mode == "single" else ref.T.copy()
+            initial_eigenvalues = np.ones(index_dim)
+        else:
+            index, initial_eigenvalues = _initial_index(
+                mode,
+                d,
+                index_dim,
+                config,
+                training_X,
+                training_Y,
+                centers,
+                distance2,
+                n_lin,
+                np.random.default_rng(init_seed),
+            )
         if config.gpu:
             from .gpu_statistics import GPUStatistics
 
@@ -341,7 +401,9 @@ def fit_index(
     best_eigenvalues = eigenvalues.copy()
     best_diagnostics: dict[str, object] = {}
     best_coefficients = np.empty(0)
-    normalized = config.estimator == "new"
+    is_direct_wls = config.estimator == "direct_wls"
+    normalized = config.estimator in {"new", "direct_wls"}
+    weight_estimator = "new" if is_direct_wls else config.estimator
     direction_mode = config.direction_mode
     if direction_mode == "auto":
         direction_mode = "isotropic" if normalized and mode == "multi" else "localized"
@@ -355,284 +417,422 @@ def fit_index(
         or experiment.projected_statistics
         or experiment.selection != "all"
     )
+    if wm_cfg is not None and sparse_experiment:
+        raise ValueError(
+            "whitened_moments cannot be combined with sparse experimental_centers"
+        )
+    skip_full_directions = (
+        wm_cfg is not None
+        and wm_cfg.skip_directions_when_full
+        and n_directions >= d
+    )
     selection_rng = np.random.default_rng(
         np.random.SeedSequence([cast(int, center_seed.entropy), 92817])
     )
     geometry = None
 
-    while True:
-        with profiler.stage("directions"):
-            if fixed_directions is None:
-                if direction_mode == "isotropic":
-                    directions = generate_isotropic_proj(
-                        direction_rng,
-                        n_centers,
-                        n_directions,
-                        d,
-                    )
-                elif mode == "single":
-                    directions = generate_proj(
-                        direction_rng,
-                        n_centers,
-                        n_directions,
-                        index,
-                        factor,
+    if active_guard is not None and active_guard.radius == 0.0:
+        stop_reason = "guard_zero_radius"
+    else:
+        while True:
+            directions: np.ndarray | None = None
+            if not is_direct_wls and not skip_full_directions:
+                with profiler.stage("directions"):
+                    if fixed_directions is None:
+                        if direction_mode == "isotropic":
+                            directions = generate_isotropic_proj(
+                                direction_rng,
+                                n_centers,
+                                n_directions,
+                                d,
+                            )
+                        elif mode == "single":
+                            directions = generate_proj(
+                                direction_rng,
+                                n_centers,
+                                n_directions,
+                                index,
+                                factor,
+                            )
+                        else:
+                            directions = generate_multi_proj(
+                                direction_rng,
+                                n_centers,
+                                n_directions,
+                                index.T,
+                                eigenvalues,
+                                factor,
+                            )
+                        if not config.redraw_directions:
+                            # ESTIMATOR: fixed sketch переиспользует направления
+                            # первого шага.
+                            fixed_directions = directions
+                    else:
+                        directions = fixed_directions
+
+            with profiler.stage("statistics"):
+                localization_eigenvalues = _localization_eigenvalues(
+                    eigenvalues, experiment, experimental_active, wm_cfg
+                )
+                experimental_diagnostic = None
+                full_response_mean = None
+                effective_tensor = (
+                    "orthogonal"
+                    if mode == "multi" and outer_iteration == 0
+                    else config.multi_tensor
+                )
+                cv_diag: ControlVariateDiagnostics | None = None
+                wm_diag: WhitenedMomentsDiagnostics | None = None
+                if sparse_experiment:
+                    statistics, full_response_mean, experimental_diagnostic = (
+                        experimental_statistics(
+                            training_X,
+                            training_Y,
+                            centers,
+                            index.T,
+                            localization_eigenvalues,
+                            h,
+                            factor,
+                            distance2,
+                            directions,
+                            config,
+                            effective_tensor,
+                            selection_rng,
+                            geometry,
+                        )
                     )
                 else:
-                    directions = generate_multi_proj(
-                        direction_rng,
-                        n_centers,
-                        n_directions,
-                        index.T,
-                        eigenvalues,
-                        factor,
-                    )
-                if not config.redraw_directions:
-                    # ESTIMATOR: fixed sketch переиспользует направления
-                    # первого шага.
-                    fixed_directions = directions
-            else:
-                directions = fixed_directions
+                    if mode == "single":
+                        weights = calculate_weight(
+                            training_X,
+                            centers,
+                            index,
+                            h,
+                            factor,
+                            config.kernel,
+                            block_size=config.batch_size,
+                            distance2=distance2,
+                            estimator=weight_estimator,
+                        )
+                    else:
+                        weights = calculate_multi_weight(
+                            training_X,
+                            centers,
+                            index.T,
+                            localization_eigenvalues,
+                            h,
+                            factor,
+                            config.kernel,
+                            block_size=config.batch_size,
+                            distance2=distance2,
+                            tensor=effective_tensor,
+                        )
+                    cv_cfg = config.control_variate
+                    if is_direct_wls:
+                        statistics = build_direct_wls_context(
+                            training_X,
+                            training_Y,
+                            weights,
+                            n_centers,
+                        )
+                    elif wm_cfg is not None:
+                        wm_stats, full_response_mean, wm_diag = (
+                            calculate_whitened_statistics(
+                                training_X,
+                                training_Y,
+                                weights,
+                                directions,
+                                index_dim=index_dim,
+                                n_centers=n_centers,
+                                batch_size=config.batch_size,
+                                scale=wm_cfg.scale,
+                                rank_rtol=wm_cfg.rank_rtol,
+                            )
+                        )
+                        if wm_stats is None:
+                            stop_reason = "no_active_windows"
+                            break
+                        statistics = wm_stats
+                    elif (
+                        cv_cfg is not None
+                        and outer_iteration >= cv_cfg.min_step
+                        and gpu_statistics is None
+                    ):
+                        basis_dm = index[:, None] if mode == "single" else index.T
+                        g_hat, oof_r2 = fit_cross_fitted_mixture(
+                            training_X @ basis_dm,
+                            training_Y,
+                            cv_cfg,
+                            seed=config.seed + 7919 * (outer_iteration + 1),
+                        )
+                        statistics, cv_diag = calculate_control_variate_statistics(
+                            training_X,
+                            training_Y,
+                            g_hat,
+                            basis_dm,
+                            weights,
+                            cast(np.ndarray, directions),
+                            batch_size=config.batch_size,
+                            normalized=normalized,
+                            local_ridge=cv_cfg.local_ridge,
+                            eta_mode=cv_cfg.eta_mode,
+                            eta=cv_cfg.eta,
+                            oof_r2=oof_r2,
+                        )
+                    elif gpu_statistics is None:
+                        statistics = statistics_function(
+                            training_X,
+                            training_Y,
+                            weights,
+                            cast(np.ndarray, directions),
+                            batch_size=config.batch_size,
+                            normalized=normalized,
+                        )
+                    else:
+                        statistics = gpu_statistics.calculate(
+                            weights,
+                            cast(np.ndarray, directions),
+                            batch_size=config.batch_size,
+                            normalized=normalized,
+                        )
 
-        with profiler.stage("statistics"):
-            localization_eigenvalues = (
-                np.maximum(eigenvalues, experiment.lambda_floor)
-                if experimental_active
-                else eigenvalues
-            )
-            experimental_diagnostic = None
-            full_response_mean = None
-            effective_tensor = (
-                "orthogonal"
-                if mode == "multi" and outer_iteration == 0
-                else config.multi_tensor
-            )
-            if sparse_experiment:
-                statistics, full_response_mean, experimental_diagnostic = (
-                    experimental_statistics(
-                        training_X,
-                        training_Y,
-                        centers,
-                        index.T,
-                        localization_eigenvalues,
-                        h,
-                        factor,
-                        distance2,
-                        directions,
-                        config,
-                        effective_tensor,
-                        selection_rng,
-                        geometry,
+            with profiler.stage("solver"):
+                if solver_metric_context:
+                    if mode != "multi":
+                        raise ValueError("solver metric context requires multi-index")
+                    result = solve(
+                        index,
+                        statistics,
+                        metric_alpha=float(factor),
+                        metric_eigenvalues=localization_eigenvalues.copy(),
+                        metric_tensor=effective_tensor,
+                    )
+                else:
+                    result = solve(index, statistics)
+                expected_coefficients = (
+                    (len(statistics.mass),)
+                    if mode == "single"
+                    else (len(statistics.mass), index_dim)
+                )
+                if result.coefficients.shape != expected_coefficients or not np.all(
+                    np.isfinite(result.coefficients)
+                ):
+                    raise RuntimeError("solver returned invalid local coefficients")
+                try:
+                    index, eigenvalues = canonical_index(
+                        mode,
+                        result,
+                        index,
+                        mass=statistics.mass if normalized else None,
+                    )
+                    if index.ndim == 1:
+                        coefficients = result.coefficients * float(
+                            result.index @ index
+                        )
+                    else:
+                        # EXACT: поворот coefficients сохраняет prediction.
+                        rotation = index @ result.index.T
+                        coefficients = result.coefficients @ rotation.T
+                except RuntimeError:
+                    if wm_cfg is None or wm_cfg.spectrum_beta != 0.0:
+                        raise
+                    index = np.array(result.index, dtype=float, copy=True)
+                    eigenvalues = np.ones(index_dim)
+                    coefficients = np.array(result.coefficients, dtype=float, copy=True)
+                diagnostics = dict(result.diagnostics)
+
+            outer_iteration += 1
+            fit_error = float(
+                np.sum(
+                    np.square(
+                        test_Y
+                        - (
+                            statistics.S
+                            if full_response_mean is None
+                            else full_response_mean
+                        )
                     )
                 )
-            else:
+            )
+            step_quality = quality(index) if quality is not None else None
+            trace.append(
+                {
+                    "iteration": outer_iteration - 1,
+                    "h": float(h),
+                    "factor_name": "rho" if mode == "single" else "alpha",
+                    "factor": float(factor),
+                    "h_over_factor": (
+                        float(h / factor) if factor > 0 else float("inf")
+                    ),
+                    "err": fit_error,
+                    "quality": step_quality,
+                    "eigenvalues": tuple(float(value) for value in eigenvalues),
+                    "tensor": effective_tensor if mode == "multi" else None,
+                    "solver": diagnostics,
+                }
+            )
+            if cv_diag is not None:
+                trace[-1]["control_variate"] = {
+                    "eta_used": cv_diag.eta_used,
+                    "var_ratio": cv_diag.var_ratio,
+                    "oof_r2": cv_diag.oof_r2,
+                }
+            if wm_diag is not None:
+                trace[-1]["whitened_moments"] = {
+                    "active_windows": wm_diag.active_windows,
+                    "total_windows": wm_diag.total_windows,
+                    "dropped_windows": wm_diag.dropped_windows,
+                    "mean_rank": wm_diag.mean_rank,
+                    "min_rank": wm_diag.min_rank,
+                    "max_rank": wm_diag.max_rank,
+                    "full_row_space": wm_diag.full_row_space,
+                }
+            if experimental_active:
+                trace[-1]["experimental_centers"] = experimental_diagnostic or {
+                    "selection": "all",
+                    "selected_centers": n_centers,
+                    "step_error_centers": n_centers,
+                    "mass_coverage": 1.0,
+                    "fallback": None,
+                    "localization_eigenvalues": tuple(
+                        map(float, localization_eigenvalues)
+                    ),
+                }
+            if trace_indices:
+                row = trace[-1]
+                row.update(diagnostics)
+                row["k"] = outer_iteration - 1
+                row["rho" if mode == "single" else "alpha"] = float(factor)
+                row["beta" if mode == "single" else "basis"] = (
+                    index.copy() if mode == "single" else index.T.copy()
+                )
+                row["mean_mass"] = float(np.mean(statistics.mass))
                 if mode == "single":
-                    weights = calculate_weight(
+                    row["cosine_initial"] = float(abs(initial_index @ index))
+                else:
+                    row["distance_initial"] = float(
+                        np.linalg.norm(
+                            index - (index @ initial_index.T) @ initial_index
+                        )
+                        / np.sqrt(index_dim)
+                    )
+            if progress is not None:
+                progress(deepcopy(trace[-1]))
+            if fit_error < best_error:
+                best_error = fit_error
+                best_iteration = outer_iteration - 1
+                best_index = index.copy()
+                best_eigenvalues = eigenvalues.copy()
+                best_diagnostics = diagnostics
+                best_coefficients = coefficients.copy()
+
+            del statistics
+            if config.outer_steps is not None and outer_iteration >= config.outer_steps:
+                stop_reason = "outer_steps"
+                break
+            next_h = h / config.a
+            if next_h < config.h_min:
+                break
+
+            with profiler.stage("update"):
+                if mode == "single":
+                    next_factor = calculate_rho_k(
                         training_X,
                         centers,
                         index,
-                        h,
-                        factor,
-                        config.kernel,
-                        block_size=config.batch_size,
-                        distance2=distance2,
-                        estimator=config.estimator,
-                    )
-                else:
-                    weights = calculate_multi_weight(
-                        training_X,
-                        centers,
-                        index.T,
-                        localization_eigenvalues,
-                        h,
-                        factor,
-                        config.kernel,
-                        block_size=config.batch_size,
-                        distance2=distance2,
-                        tensor=effective_tensor,
-                    )
-                if gpu_statistics is None:
-                    statistics = statistics_function(
-                        training_X,
-                        training_Y,
-                        weights,
-                        directions,
-                        batch_size=config.batch_size,
-                        normalized=normalized,
-                    )
-                else:
-                    statistics = gpu_statistics.calculate(
-                        weights,
-                        directions,
-                        batch_size=config.batch_size,
-                        normalized=normalized,
-                    )
-
-        with profiler.stage("solver"):
-            if solver_metric_context:
-                if mode != "multi":
-                    raise ValueError("solver metric context requires multi-index")
-                result = solve(
-                    index,
-                    statistics,
-                    metric_alpha=float(factor),
-                    metric_eigenvalues=localization_eigenvalues.copy(),
-                    metric_tensor=effective_tensor,
-                )
-            else:
-                result = solve(index, statistics)
-            expected_coefficients = (
-                (len(statistics.mass),)
-                if mode == "single"
-                else (len(statistics.mass), index_dim)
-            )
-            if result.coefficients.shape != expected_coefficients or not np.all(
-                np.isfinite(result.coefficients)
-            ):
-                raise RuntimeError("solver returned invalid local coefficients")
-            index, eigenvalues = canonical_index(
-                mode,
-                result,
-                index,
-                mass=statistics.mass if normalized else None,
-            )
-            if index.ndim == 1:
-                coefficients = result.coefficients * float(result.index @ index)
-            else:
-                # EXACT: поворот coefficients сохраняет prediction после смены basis.
-                rotation = index @ result.index.T
-                coefficients = result.coefficients @ rotation.T
-            diagnostics = dict(result.diagnostics)
-
-        outer_iteration += 1
-        fit_error = float(
-            np.sum(
-                np.square(
-                    test_Y
-                    - (
-                        statistics.S
-                        if full_response_mean is None
-                        else full_response_mean
-                    )
-                )
-            )
-        )
-        step_quality = quality(index) if quality is not None else None
-        trace.append(
-            {
-                "iteration": outer_iteration - 1,
-                "h": float(h),
-                "factor_name": "rho" if mode == "single" else "alpha",
-                "factor": float(factor),
-                "h_over_factor": (float(h / factor) if factor > 0 else float("inf")),
-                "err": fit_error,
-                "quality": step_quality,
-                "eigenvalues": tuple(float(value) for value in eigenvalues),
-                "tensor": effective_tensor if mode == "multi" else None,
-                "solver": diagnostics,
-            }
-        )
-        if experimental_active:
-            trace[-1]["experimental_centers"] = experimental_diagnostic or {
-                "selection": "all",
-                "selected_centers": n_centers,
-                "step_error_centers": n_centers,
-                "mass_coverage": 1.0,
-                "fallback": None,
-                "localization_eigenvalues": tuple(map(float, localization_eigenvalues)),
-            }
-        if trace_indices:
-            row = trace[-1]
-            row.update(diagnostics)
-            row["k"] = outer_iteration - 1
-            row["rho" if mode == "single" else "alpha"] = float(factor)
-            row["beta" if mode == "single" else "basis"] = (
-                index.copy() if mode == "single" else index.T.copy()
-            )
-            row["mean_mass"] = float(np.mean(statistics.mass))
-            if mode == "single":
-                row["cosine_initial"] = float(abs(initial_index @ index))
-            else:
-                row["distance_initial"] = float(
-                    np.linalg.norm(index - (index @ initial_index.T) @ initial_index)
-                    / np.sqrt(index_dim)
-                )
-        if progress is not None:
-            progress(deepcopy(trace[-1]))
-        if fit_error < best_error:
-            best_error = fit_error
-            best_iteration = outer_iteration - 1
-            best_index = index.copy()
-            best_eigenvalues = eigenvalues.copy()
-            best_diagnostics = diagnostics
-            best_coefficients = coefficients.copy()
-
-        del statistics
-        if config.outer_steps is not None and outer_iteration >= config.outer_steps:
-            stop_reason = "outer_steps"
-            break
-        next_h = h / config.a
-        if next_h < config.h_min:
-            break
-
-        with profiler.stage("update"):
-            if mode == "single":
-                next_factor = calculate_rho_k(
-                    training_X,
-                    centers,
-                    index,
-                    next_h,
-                    config.N_loc,
-                    config.kernel,
-                    distance2=distance2,
-                    estimator=config.estimator,
-                )
-            else:
-                next_eigenvalues = (
-                    np.maximum(eigenvalues, experiment.lambda_floor)
-                    if experimental_active
-                    else eigenvalues
-                )
-                if experimental_active and experiment.projection_search:
-                    geometry = projected_components(
-                        training_X,
-                        centers,
-                        index.T,
-                        next_eigenvalues,
-                        next_h,
-                        distance2,
-                        tensor=config.multi_tensor,
-                    )
-                    next_factor = geometry.alpha(config.N_loc)
-                else:
-                    next_factor = calculate_alpha_k(
-                        training_X,
-                        centers,
-                        index.T,
-                        next_eigenvalues,
                         next_h,
                         config.N_loc,
                         config.kernel,
                         distance2=distance2,
-                        tensor=config.multi_tensor,
-                        block_size=config.batch_size,
+                        estimator=weight_estimator,
                     )
-            if next_factor is None:
-                stop_reason = "local_mass_limit"
-                break
-            factor = next_factor
-            h = float(next_h)
+                else:
+                    next_eigenvalues = _localization_eigenvalues(
+                        eigenvalues, experiment, experimental_active, wm_cfg
+                    )
+                    if experimental_active and experiment.projection_search:
+                        geometry = projected_components(
+                            training_X,
+                            centers,
+                            index.T,
+                            next_eigenvalues,
+                            next_h,
+                            distance2,
+                            tensor=config.multi_tensor,
+                        )
+                        next_factor = geometry.alpha(config.N_loc)
+                    else:
+                        next_factor = calculate_alpha_k(
+                            training_X,
+                            centers,
+                            index.T,
+                            next_eigenvalues,
+                            next_h,
+                            config.N_loc,
+                            config.kernel,
+                            distance2=distance2,
+                            tensor=config.multi_tensor,
+                            block_size=config.batch_size,
+                            alpha_floor=(
+                                wm_cfg.alpha_floor if wm_cfg is not None else 0.0
+                            ),
+                        )
+                if next_factor is None:
+                    stop_reason = "local_mass_limit"
+                    break
+                factor = next_factor
+                h = float(next_h)
 
     last_diagnostics = diagnostics
-    if trace_indices:
+    if trace_indices and trace:
         trace[-1]["stop_reason"] = stop_reason
     selected_iteration = outer_iteration - 1
-    if config.select_step == "best":
-        index = best_index
-        eigenvalues = best_eigenvalues
-        diagnostics = best_diagnostics
-        coefficients = best_coefficients
-        selected_iteration = best_iteration
+    if trace:
+        if config.select_step == "best":
+            index = best_index
+            eigenvalues = best_eigenvalues
+            diagnostics = best_diagnostics
+            coefficients = best_coefficients
+            selected_iteration = best_iteration
+    else:
+        coefficients = np.empty(0)
+        selected_iteration = -1
+
+    pre_refine_basis: np.ndarray | None = None
+    gaussian_refine_meta: dict[str, object] | None = None
+    if wm_cfg is not None and wm_cfg.gaussian_refine is not None:
+        refine_cfg = wm_cfg.gaussian_refine
+        refine_seed = (
+            refine_cfg.seed
+            if refine_cfg.seed is not None
+            else int(
+                np.random.SeedSequence([config.seed, 2000001]).generate_state(1)[0]
+            )
+        )
+        pilot_Q = index[:, None] if mode == "single" else index.T
+        pre_refine_basis = index.copy() if mode == "single" else pilot_Q.copy()
+        refined_Q = refine_gaussian(
+            training_X,
+            training_Y,
+            pilot_Q,
+            degree=refine_cfg.degree,
+            orders=refine_cfg.orders,
+            seed=refine_seed,
+            extra=refine_cfg.extra_columns,
+            kappa=refine_cfg.kappa,
+            rtol=refine_cfg.rtol,
+        )
+        shift_distance = subspace_distance_fast(pilot_Q, refined_Q)
+        index = refined_Q[:, 0] if mode == "single" else refined_Q.T
+        gaussian_refine_meta = {
+            "degree": refine_cfg.degree,
+            "orders": refine_cfg.orders,
+            "extra_columns": refine_cfg.extra_columns,
+            "kappa": refine_cfg.kappa,
+            "rtol": refine_cfg.rtol,
+            "seed": refine_seed,
+            "shift_distance": shift_distance,
+        }
 
     metadata: dict[str, object] = {
         "experimental_centers": experimental_metadata(config),
@@ -649,13 +849,17 @@ def fit_index(
         "selection": config.select_step,
         "selected_iteration": selected_iteration,
         "selected_error": (
-            best_error
-            if config.select_step == "best"
-            else trace[selected_iteration]["err"]
+            float("nan")
+            if not trace
+            else (
+                best_error
+                if config.select_step == "best"
+                else trace[selected_iteration]["err"]
+            )
         ),
         "selected_eigenvalues": tuple(float(value) for value in eigenvalues),
         "initial_quality": initial_quality,
-        "last_quality": trace[-1]["quality"],
+        "last_quality": trace[-1]["quality"] if trace else initial_quality,
         "initial_eigenvalues": tuple(
             float(value) for value in initial_eigenvalues[: index_dim + 1]
         ),
@@ -668,6 +872,9 @@ def fit_index(
         "diagnostics": diagnostics,
         "last_diagnostics": last_diagnostics,
     }
+    if pre_refine_basis is not None and gaussian_refine_meta is not None:
+        metadata["pre_refine_basis"] = pre_refine_basis
+        metadata["gaussian_refine"] = gaussian_refine_meta
     if experimental_active:
         selected_diagnostic = trace[selected_iteration]["experimental_centers"]
         assert isinstance(selected_diagnostic, dict)

@@ -268,6 +268,7 @@ def calculate_alpha_k(
     distance2: np.ndarray | None = None,
     tensor: str = "orthogonal",
     block_size: int = 32,
+    alpha_floor: float = 0.0,
 ) -> float | None:
     """Найти multi-index anisotropy ``alpha`` по локальной массе.
 
@@ -288,6 +289,10 @@ def calculate_alpha_k(
     utils.require(
         tensor in {"orthogonal", "full"},
         "tensor must be 'orthogonal' or 'full'",
+    )
+    utils.require(
+        np.isfinite(alpha_floor) and 0.0 <= alpha_floor <= 1.0,
+        "alpha_floor must lie in [0, 1]",
     )
     utils._check_batch_size(block_size)
     if distance2 is None:
@@ -314,7 +319,12 @@ def calculate_alpha_k(
             blocks.append((residual2[active], principal2[active]))
             # Полные компоненты блока больше не нужны в бисекции.
             del orthogonal2, principal2, residual2, active
-        return _compact_alpha(blocks, inverse_h2, N_loc * len(centers))
+        return _compact_alpha(
+            blocks,
+            inverse_h2,
+            N_loc * len(centers),
+            alpha_floor=float(alpha_floor),
+        )
 
     orthogonal2, principal2 = _multi_components(
         X,
@@ -332,10 +342,10 @@ def calculate_alpha_k(
 
     if enough(1.0):
         return 1.0
-    if not enough(0.0):
+    if not enough(float(alpha_floor)):
         return None
 
-    low, high = 0.0, 1.0
+    low, high = float(alpha_floor), 1.0
     tolerance = np.sqrt(np.finfo(float).eps)
     while high - low > tolerance:
         middle = (low + high) / 2.0
@@ -350,6 +360,8 @@ def _compact_alpha(
     blocks: list[tuple[np.ndarray, np.ndarray]],
     inverse_h2: float,
     target: float,
+    *,
+    alpha_floor: float = 0.0,
 ) -> float | None:
     """EXACT: та же бисекция alpha, только по ещё возможному support.
 
@@ -374,9 +386,9 @@ def _compact_alpha(
 
     if enough(1.0):
         return 1.0
-    if not enough(0.0):
+    if not enough(alpha_floor):
         return None
-    low, high = 0.0, 1.0
+    low, high = alpha_floor, 1.0
     tolerance = np.sqrt(np.finfo(float).eps)
     while high - low > tolerance:
         middle = (low + high) / 2.0
