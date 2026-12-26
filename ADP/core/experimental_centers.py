@@ -20,12 +20,21 @@ class AdaptiveCentersConfig:
     coverage_weight: float = 1.0
     score_ridge: float = 1e-6
     logdet_ridge: float = 1.0
+    # After initialization, scale the window's residual alpha by min(1, h / threshold).
+    # Zero keeps the original fixed-mass windows.
+    relax_below_h: float = 0.0
 
     def __post_init__(self) -> None:
         for name in ("projection_search", "projected_statistics", "quadrature"):
             if not isinstance(getattr(self, name), bool):
                 raise TypeError(f"{name} must be boolean")
-        for name in ("lambda_floor", "coverage_weight", "score_ridge", "logdet_ridge"):
+        for name in (
+            "lambda_floor",
+            "coverage_weight",
+            "score_ridge",
+            "logdet_ridge",
+            "relax_below_h",
+        ):
             value = getattr(self, name)
             if isinstance(value, bool) or not np.isfinite(value) or value < 0:
                 raise ValueError(f"{name} must be finite and nonnegative")
@@ -57,6 +66,7 @@ class AdaptiveCentersConfig:
     def active(self) -> bool:
         return bool(
             self.lambda_floor
+            or self.relax_below_h
             or self.projection_search
             or self.projected_statistics
             or self.selection != "all"

@@ -471,6 +471,11 @@ def fit_index(
                         directions = fixed_directions
 
             with profiler.stage("statistics"):
+                # Keep the direction sampler at the mass-matching scale.
+                # Only the window can expand beyond the target mean mass.
+                mass_factor = factor
+                if outer_iteration > 0 and h < experiment.relax_below_h:
+                    factor *= h / experiment.relax_below_h
                 localization_eigenvalues = _localization_eigenvalues(
                     eigenvalues, experiment, experimental_active, wm_cfg
                 )
@@ -688,6 +693,8 @@ def fit_index(
                     "full_row_space": wm_diag.full_row_space,
                 }
             if experimental_active:
+                if experiment.relax_below_h:
+                    trace[-1]["mass_alpha"] = float(mass_factor)
                 trace[-1]["experimental_centers"] = experimental_diagnostic or {
                     "selection": "all",
                     "selected_centers": n_centers,
